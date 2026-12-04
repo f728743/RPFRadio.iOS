@@ -1,17 +1,130 @@
 import SwiftUI
-import Playgrounds
 
 struct ContentView: View {
+    @State private var radio = Player()
+    @State private var address = ""
+    @State private var showSource = false
+    @AppStorage("stream") private var stream = ""
+
     var body: some View {
-        Text("Hello, world!")
-            .padding()
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .font(.largeTitle).foregroundStyle(.orange)
+                        Text(radio.live?.host ?? radio.selected).font(.title.bold())
+                        Text(radio.message).foregroundStyle(.secondary)
+                        Button {
+                            if radio.active { radio.stop() } else { radio.play() }
+                        } label: {
+                            Label(radio.active ? "Пауза" : "Слушать", systemImage: radio.active ? "pause.fill" : "play.fill")
+                                .frame(maxWidth: .infinity).padding(.vertical, 6)
+                        }
+                        .buttonStyle(.borderedProminent).tint(.orange)
+                        .disabled(radio.live == nil && radio.stations[radio.selected] == nil)
+                    }.padding(.vertical, 12)
+                }
+                Section("Станции") {
+                    if let url = URL(string: stream), url.host != nil {
+                        Button(url.host ?? stream) { radio.live = url; radio.play() }
+                    }
+                    ForEach(radio.stations.keys.sorted(), id: \.self) { name in
+                        Button {
+                            radio.live = nil
+                            radio.selected = name
+                            radio.play()
+                        } label: {
+                            HStack {
+                                Text(name).foregroundStyle(.primary)
+                                Spacer()
+                                if radio.live == nil && radio.selected == name {
+                                    Image(systemName: "waveform").foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("RPF Radio")
+            .toolbar {
+                if radio.live == nil && radio.stations[radio.selected] != nil {
+                    NavigationLink("Эфир") { GuideView(radio: radio) }
+                }
+                Button("Источники", systemImage: "plus") { showSource = true }
+            }
+            .sheet(isPresented: $showSource) {
+                NavigationStack {
+                    Form {
+                        Button("Открыть локальную медиатеку") {
+                            showSource = false
+                            Task { await radio.load() }
+                        }
+                        Section("Адрес потока или папки экспорта") {
+                            TextField("https://", text: $address).keyboardType(.URL)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            if let url = URL(string: address), url.scheme == "https", url.host != nil {
+                                Button("Слушать интернет-радио") {
+                                    stream = address
+                                    radio.live = url
+                                    showSource = false
+                                    radio.play()
+                                }
+                                Button("Открыть сетевую медиатеку") {
+                                    showSource = false
+                                    Task { await radio.load(url) }
+                                }
+                            }
+                        }
+                    }.navigationTitle("Источники")
+                }
+            }
+            .task { await radio.load() }
+        }
     }
 }
 
-#Preview {
-    ContentView()
-}
+private struct GuideView: View {
+    let radio: Player
+    @State private var date = Date()
+    @State private var rows: [GuideEntry] = []
 
-#Playground {
-    _ = 1 + 2
+    private var text: String {
+        let heading = GuideEntry.heading(station: radio.selected, date: date)
+        return ([heading] + rows.map(\.text)).joined(separator: "\n")
+    }
+
+    var body: some View {
+        VStack {
+            DatePicker("Эфир", selection: $date, displayedComponents: .date)
+                .padding(.horizontal)
+            ScrollViewReader { proxy in
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    let current = Calendar.current.isDate(date, inSameDayAs: tick.date)
+                        ? rows.last(where: { $0.id <= tick.date })?.id : nil
+                    List(rows) { row in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(row.main).monospacedDigit()
+                                .foregroundStyle(row.id == current ? Color.orange : Color.primary)
+                            if let overlay = row.overlay {
+                                Text(overlay).font(.footnote.monospacedDigit())
+                                    .foregroundStyle(.secondary).padding(.leading, 24)
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                }
+                .onChange(of: date, initial: true) {
+                    rows = GuideEntry.entries(for: date, schedule: radio.schedule(day:))
+                    let now = Date()
+                    let target = Calendar.current.isDateInToday(date)
+                        ? rows.last(where: { $0.id <= now }) : rows.first
+                    if let target { proxy.scrollTo(target.id, anchor: .top) }
+                }
+            }
+        }
+        .navigationTitle(radio.selected)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ShareLink(item: text) }
+    }
 }
