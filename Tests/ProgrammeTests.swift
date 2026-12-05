@@ -22,14 +22,14 @@ final class ProgrammeTests: XCTestCase {
         for i in 2..<slots.count {
             XCTAssertEqual(Set(slots[(i-2)...i].map(\.clip.title)).count, 3)
         }
-        XCTAssertTrue(slots.allSatisfy { $0.category == "music" })
+        XCTAssertTrue(slots.allSatisfy { $0.category == .music })
     }
 
     func testOneSponsorAndThreeSpotBreak() throws {
         let radio = try station(#"{"table":{"":[["music",[1]]],"music":[["advert",[1]]],"advert":[["advert",[["c","advert",[1,1,0]]]],["music",[["c","advert",[0,0,1]]]]]},"history":{}}"#)
         let slots = radio.schedule(name: "Sponsored", day: 20791)
-        XCTAssertEqual(slots.prefix(5).map(\.category), ["music","advert","advert","advert","music"])
-        XCTAssertEqual(Set(slots.filter { $0.category == "advert" }.map(\.clip.title)), ["Sponsor"])
+        XCTAssertEqual(slots.prefix(5).map(\.category), [.music, .advert, .advert, .advert, .music])
+        XCTAssertEqual(Set(slots.filter { $0.category == .advert }.map(\.clip.title)), ["Sponsor"])
     }
 
     func testNewsLeadUsesOutroWindowAndLeavesNextStartIntact() throws {
@@ -45,7 +45,7 @@ final class ProgrammeTests: XCTestCase {
         for i in indices {
             XCTAssertEqual(slots[i].spokenParts.last?.offset, 190)
             XCTAssertEqual(slots[i].closingVoice?.title, "Lead")
-            XCTAssertEqual(slots[i+1].category, "news")
+            XCTAssertEqual(slots[i+1].category, .news)
             XCTAssertEqual(slots[i+1].start, slots[i].start + 200)
         }
     }
@@ -64,20 +64,20 @@ final class ProgrammeTests: XCTestCase {
             var blocks: [Int] = []
             var run = 0
             for slot in slots {
-                XCTAssertTrue(slot.context != nil || station.pools[slot.category]?.contains(where: { $0.url == slot.clip.url }) == true)
-                if slot.category == "advert" { run += 1 }
+                XCTAssertTrue(slot.context != nil || station.pools[slot.category.catalogKey]?.contains(where: { $0.url == slot.clip.url }) == true)
+                if slot.category == .advert { run += 1 }
                 else if run > 0 { blocks.append(run); run = 0 }
             }
             let last = try XCTUnwrap(slots.last)
             XCTAssertGreaterThanOrEqual(last.start + last.clip.duration, 86400)
             let sizes = Set(blocks).sorted().map(String.init).joined(separator: ", ")
-            let music = slots.filter { $0.category.hasPrefix("music") }.count
-            let speech = slots.filter { ["dj_banter","talk","show","segment"].contains(where: $0.category.hasPrefix) }.count
-            let ads = slots.filter { $0.category == "advert" }
+            let music = slots.filter { $0.category.catalogKey.hasPrefix("music") }.count
+            let speech = slots.filter { ["dj_banter","talk","show","segment"].contains(where: $0.category.catalogKey.hasPrefix) }.count
+            let ads = slots.filter { $0.category == .advert }
             let adTime = ads.reduce(0.0) { $0 + min($1.clip.duration, 86400 - $1.start) }
             let percent = String(format: "%.1f", adTime / 864)
             let outros = slots.filter { $0.closingVoice != nil }.count
-            print("| \(name) | \(music) | \(slots.filter { $0.category == "advert" }.count) | \(sizes) | \(percent) | \(slots.filter { $0.category == "news" }.count) | \(speech) | \(outros) |")
+            print("| \(name) | \(music) | \(slots.filter { $0.category == .advert }.count) | \(sizes) | \(percent) | \(slots.filter { $0.category == .news }.count) | \(speech) | \(outros) |")
         }
     }
 }

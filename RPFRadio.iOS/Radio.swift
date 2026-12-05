@@ -134,10 +134,43 @@ nonisolated struct Station: Sendable {
 }
 
 nonisolated struct Slot: Sendable {
+    enum Category: Equatable, Sendable {
+        case music, advert, ident, news, djBanter, djBanterStory, talk, talkNight
+        case other(String)
+
+        init(catalogKey: String) {
+            switch catalogKey {
+            case "music": self = .music
+            case "advert": self = .advert
+            case "ident": self = .ident
+            case "news": self = .news
+            case "dj_banter": self = .djBanter
+            case "dj_banter_story": self = .djBanterStory
+            case "talk": self = .talk
+            case "talk_night": self = .talkNight
+            default: self = .other(catalogKey)
+            }
+        }
+
+        var catalogKey: String {
+            switch self {
+            case .music: "music"
+            case .advert: "advert"
+            case .ident: "ident"
+            case .news: "news"
+            case .djBanter: "dj_banter"
+            case .djBanterStory: "dj_banter_story"
+            case .talk: "talk"
+            case .talkNight: "talk_night"
+            case let .other(key): key
+            }
+        }
+    }
+
     let start: Double
     let clip: Clip
     let voice: Clip?
-    var category = "music"
+    var category: Category = .music
     var closingVoice: Clip?
     var bed: Clip?
     var context: String?
@@ -154,10 +187,10 @@ nonisolated struct Slot: Sendable {
     var guideLabel: String {
         if let context { return context + " · " + clip.guideName }
         switch category {
-        case "advert": return "Реклама · " + clip.guideName
-        case "dj_banter", "dj_banter_story": return "Ведущий · " + clip.guideName
-        case "talk", "talk_night": return "Разговор · " + clip.guideName
-        case "news": return "Новости · " + clip.guideName
+        case .advert: return "Реклама · " + clip.guideName
+        case .djBanter, .djBanterStory: return "Ведущий · " + clip.guideName
+        case .talk, .talkNight: return "Разговор · " + clip.guideName
+        case .news: return "Новости · " + clip.guideName
         default: return clip.guideName
         }
     }
@@ -224,23 +257,25 @@ nonisolated extension Station {
         var nextNews = 3600.0
         var nextAd = 900.0
         while time < 86400 {
-            var kind = "music"
+            var category: Slot.Category = .music
             if let rules {
                 let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
                 let seconds = (Int(time) + zone.secondsFromGMT(for: instant) + 86400) % 86400
-                kind = rules.choose(previous: previous, run: run, time: time, hour: Double(seconds / 1800) / 2,
+                let key = rules.choose(previous: previous, run: run, time: time, hour: Double(seconds / 1800) / 2,
                                     ended: ended, pools: pools, random: &random)
+                category = Slot.Category(catalogKey: key)
             } else if songs >= 2 {
                 if time >= nextNews && pools["news"] != nil {
-                    kind = "news"
+                    category = .news
                     nextNews = time + 3600
                 } else if time >= nextAd && pools["advert"] != nil {
-                    kind = "advert"
+                    category = .advert
                     nextAd = time + 900
                 } else if pools["ident"] != nil && random.draw(2) == 0 {
-                    kind = "ident"
+                    category = .ident
                 }
             }
+            let kind = category.catalogKey
             guard let pool = pools[kind], !pool.isEmpty else { break }
             var clip: Clip
             if rules?.history[kind] != nil {
@@ -257,7 +292,7 @@ nonisolated extension Station {
                 clip = bags[kind]!.remove(at: index)
             }
             var voice: Clip?
-            if kind == "music", let window = clip.intro, dj.draw(2) == 0 {
+            if category == .music, let window = clip.intro, dj.draw(2) == 0 {
                 let limit = min(clip.duration, 86400 - time)
                 for key in ["dj_intro_" + clip.alias, "dj_intro"] {
                     let options = (voices[key] ?? []).filter { window.lowerBound + $0.duration <= limit }
@@ -266,7 +301,7 @@ nonisolated extension Station {
                 }
             }
             var context: String?
-            if kind == "dj_banter", time - lastContext >= 1800, presentation.draw(3) == 0 {
+            if category == .djBanter, time - lastContext >= 1800, presentation.draw(3) == 0 {
                 let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
                 let keys = StationContext.keys(at: instant).filter { voices[$0]?.isEmpty == false }
                 if !keys.isEmpty {
@@ -284,19 +319,19 @@ nonisolated extension Station {
                 recent[kind] = Array(((recent[kind] ?? []) + [clip.url]).suffix(limit))
             }
             let bed = clip.acceptsBed ? rotation.pick(voices["music_bed", default: []], random: &presentation) : nil
-            result.append(Slot(start: time, clip: clip, voice: voice, category: kind, bed: bed, context: context))
+            result.append(Slot(start: time, clip: clip, voice: voice, category: category, bed: bed, context: context))
             time += clip.duration
             run = kind == previous ? run + 1 : 1
             previous = kind
             ended[kind] = time
-            songs = kind == "music" ? songs + 1 : 0
+            songs = category == .music ? songs + 1 : 0
         }
         var closing = RandomStream(state: seed ^ 67890)
         for index in result.indices {
             let slot = result[index]
-            guard slot.category == "music", let window = slot.clip.outro else { continue }
-            let next = index + 1 < result.count ? result[index + 1].category : ""
-            let lead = next == "news" ? "dj_to_news" : next == "advert" ? "dj_to_ads" : ""
+            guard slot.category == .music, let window = slot.clip.outro else { continue }
+            let next = index + 1 < result.count ? result[index + 1].category : nil
+            let lead = next == .news ? "dj_to_news" : next == .advert ? "dj_to_ads" : ""
             let specific = voices["dj_outro_" + slot.clip.alias, default: []]
             let ordinary = specific + voices["dj_outro", default: []]
             let groups = lead.isEmpty ? [(ordinary, 35)] : [(voices[lead, default: []], 70), (ordinary, 35)]
