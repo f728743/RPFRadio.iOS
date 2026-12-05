@@ -39,9 +39,9 @@ final class CoverageTests: XCTestCase {
                     XCTAssertLessThanOrEqual(end, min(slot.clip.duration, 86400 - slot.start) + 0.000001)
                 }
                 if slot.bed != nil { XCTAssertTrue(slot.clip.acceptsBed) }
-                if slot.context != nil {
-                    let keys = StationContext.keys(at: Date(timeIntervalSince1970: Double(day)*86400 + slot.start))
-                    XCTAssertTrue(keys.contains { station.voices[$0]?.contains(where: { $0.url == slot.clip.url }) == true })
+                if let context = slot.context {
+                    let announcements = StationContext.announcements(at: Date(timeIntervalSince1970: Double(day)*86400 + slot.start))
+                    XCTAssertTrue(announcements.contains { $0.context == context && station.voices[$0.key]?.contains(where: { $0.url == slot.clip.url }) == true })
                 }
             }
             if day == firstDay {

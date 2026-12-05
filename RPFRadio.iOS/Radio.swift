@@ -167,13 +167,18 @@ nonisolated struct Slot: Sendable {
         }
     }
 
+    enum Context: String, Sendable {
+        case weather = "Погода"
+        case timeOfDay = "Время суток"
+    }
+
     let start: Double
     let clip: Clip
     let voice: Clip?
     var category: Category = .music
     var closingVoice: Clip?
     var bed: Clip?
-    var context: String?
+    var context: Context?
 
     var spokenParts: [(clip: Clip, offset: Double)] {
         var parts: [(Clip, Double)] = []
@@ -185,7 +190,7 @@ nonisolated struct Slot: Sendable {
     }
 
     var guideLabel: String {
-        if let context { return context + " · " + clip.guideName }
+        if let context { return context.rawValue + " · " + clip.guideName }
         switch category {
         case .advert: return "Реклама · " + clip.guideName
         case .djBanter, .djBanterStory: return "Ведущий · " + clip.guideName
@@ -226,14 +231,14 @@ nonisolated struct VoiceRotation {
 }
 
 nonisolated enum StationContext {
-    static func keys(at instant: Date) -> [String] {
+    static func announcements(at instant: Date) -> [(context: Slot.Context, key: String)] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!
         let hour = calendar.component(.hour, from: instant)
         let period = hour < 5 ? "night" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : hour < 22 ? "evening" : "night"
         let block = Int64(floor(instant.timeIntervalSince1970 / 21600))
         var weather = RandomStream(state: UInt64(bitPattern: block) ^ 0x57454154484552)
-        return ["dj_tod_" + period, weather.draw(3) == 0 ? "dj_weather_bad" : "dj_weather_good"]
+        return [(.timeOfDay, "dj_tod_" + period), (.weather, weather.draw(3) == 0 ? "dj_weather_bad" : "dj_weather_good")]
     }
 }
 
@@ -300,17 +305,17 @@ nonisolated extension Station {
                     if voice != nil { break }
                 }
             }
-            var context: String?
+            var context: Slot.Context?
             if category == .djBanter, time - lastContext >= 1800, presentation.draw(3) == 0 {
                 let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
-                let keys = StationContext.keys(at: instant).filter { voices[$0]?.isEmpty == false }
-                if !keys.isEmpty {
-                    let key = keys[presentation.draw(keys.count)]
+                let announcements = StationContext.announcements(at: instant).filter { voices[$0.key]?.isEmpty == false }
+                if !announcements.isEmpty {
+                    let (topic, key) = announcements[presentation.draw(announcements.count)]
                     let options = voices[key, default: []].filter { time + $0.duration <= 86400 }
                     if let announcement = rotation.pick(options, random: &presentation) {
                         clip = announcement
                         lastContext = time
-                        context = key.hasPrefix("dj_weather") ? "Погода" : "Время суток"
+                        context = topic
                     }
                 }
             }
