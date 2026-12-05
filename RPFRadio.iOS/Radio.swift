@@ -201,8 +201,9 @@ nonisolated extension Station {
             if let rules {
                 let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
                 let seconds = (Int(time) + zone.secondsFromGMT(for: instant) + 86400) % 86400
-                kind = rules.choose(previous: previous, run: run, time: time, hour: Double(seconds / 1800) / 2,
-                                       ended: ended, pools: pools, adGap: settings.adGap, random: &random)
+                kind = rules.choose(after: (previous, run), time: time, hour: Double(seconds / 1800) / 2,
+                                    ended: ended, rotation: clips, pools: pools, adGap: settings.adGap,
+                                    random: &random)
             }
             guard let pool = pools[kind], !pool.isEmpty else { break }
             var clip = clips.nextClip(kind, pool: pool, previous: result.last?.clip.url, random: &random)

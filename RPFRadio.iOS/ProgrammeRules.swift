@@ -15,6 +15,7 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
 
     enum Factor: Decodable, Sendable {
         case constant(Double)
+        case sequenceEnd(CategoryID, finished: Double, continuing: Double)
         case count(CategoryID, [Double])
         case curve(String, CategoryID, [[Double]])
 
@@ -26,16 +27,26 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
             var fields = try decoder.unkeyedContainer()
             let kind = try fields.decode(String.self)
             let category = try fields.decode(CategoryID.self)
-            if kind == "runLength" {
+            if kind == "sequenceEnd" {
+                var weights = try fields.nestedUnkeyedContainer()
+                self = try .sequenceEnd(category, finished: weights.decode(Double.self),
+                                       continuing: weights.decode(Double.self))
+                guard weights.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: weights, debugDescription: "Expected two weights")
+                }
+            } else if kind == "runLength" {
                 self = try .count(category, fields.decode([Double].self))
             } else {
                 self = try .curve(kind, category, fields.decode([[Double]].self))
             }
         }
 
-        func value(previous: CategoryID, run: Int, time: Double, hour: Double, ended: [CategoryID: Double]) -> Double {
+        func value(previous: CategoryID, run: Int, time: Double, hour: Double, ended: [CategoryID: Double],
+                   rotation: ClipRotation) -> Double {
             switch self {
             case let .constant(number): return number
+            case let .sequenceEnd(category, finished, continuing):
+                return rotation.finished(category) ? finished : continuing
             case let .count(category, weights):
                 guard !weights.isEmpty else { return 0 }
                 let index = category == previous ? max(0, run - 1) : 0
@@ -62,8 +73,10 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
     let history: [CategoryID: Int]
     let sequential: Set<CategoryID>?
 
-    func choose(previous: CategoryID, run: Int, time: Double, hour: Double, ended: [CategoryID: Double],
-                pools: [CategoryID: [Clip]], adGap: Double, random: inout RandomStream) -> CategoryID {
+    func choose(after last: (category: CategoryID, run: Int), time: Double, hour: Double,
+                ended: [CategoryID: Double], rotation: ClipRotation, pools: [CategoryID: [Clip]],
+                adGap: Double, random: inout RandomStream) -> CategoryID {
+        let (previous, run) = last
         for key in [previous, "first"] {
             var choices: [(category: CategoryID, upper: Double)] = []
             var sum = 0.0
@@ -73,7 +86,8 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
                     continue
                 }
                 let weight = row.factors.reduce(1.0) { product, factor in
-                    product * max(0, factor.value(previous: previous, run: run, time: time, hour: hour, ended: ended))
+                    product * max(0, factor.value(previous: previous, run: run, time: time, hour: hour,
+                                                  ended: ended, rotation: rotation))
                 }
                 if weight > 0 {
                     sum += weight
@@ -99,6 +113,11 @@ nonisolated struct ClipRotation {
     init(rules: ProgrammeRules?) {
         sequential = rules?.sequential ?? []
         history = rules?.history ?? [:]
+    }
+
+    func finished(_ category: CategoryID) -> Bool {
+        // A missing cursor means the first part has not aired yet. Zero means it wrapped.
+        nextPart[category] == 0
     }
 
     mutating func nextClip(_ kind: CategoryID, pool: [Clip], previous: URL?, random: inout RandomStream) -> Clip {

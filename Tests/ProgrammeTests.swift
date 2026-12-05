@@ -21,6 +21,28 @@ final class ProgrammeTests: XCTestCase {
         return station
     }
 
+    func testSequenceEndSelectsExitOnlyAfterLastPart() throws {
+        var radio = try station(#"""
+        {
+          "sequential": ["show"],
+          "history": {},
+          "table": {
+            "first": [
+              {"to": "exit", "weights": [["sequenceEnd", "show", [1, 0]]]},
+              {"to": "show", "weights": [["sequenceEnd", "show", [0, 1]]]}
+            ],
+            "show": [{"to": "break", "weights": [1]}],
+            "exit": [{"to": "show", "weights": [1]}]
+          }
+        }
+        """#)
+        radio.pools["show"] = [song("A"), song("B")]
+        radio.pools["break"] = [song("Ad")]
+        radio.pools["exit"] = [song("Outro")]
+        let slots = radio.schedule(name: "Sequence", day: 20791)
+        XCTAssertEqual(slots.prefix(6).map(\.clip.title), ["A", "Ad", "B", "Ad", "Outro", "A"])
+    }
+
     func testSequentialEpisodesResumeAfterAdsAndWrapIndependently() throws {
         var radio = try station(#"""
         {

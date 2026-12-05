@@ -64,7 +64,7 @@ final class PlaylistRegressionTests: XCTestCase {
         }
         XCTAssertEqual(
             digest(rows.joined(separator: "\n")),
-            "d8053367bfad3421d881d8a5a28ecd8fe784105b66414cba8063412cddb4bcac",
+            "a35d5bde8037b07a5d94b3ff6cbebd27c61d0e127bae5c6cf943172e657c31f2",
         )
     }
 
