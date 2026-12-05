@@ -1,6 +1,10 @@
 import Foundation
-@testable import RadioSchedule
 import XCTest
+#if SWIFT_PACKAGE
+    @testable import RadioSchedule
+#else
+    @testable import RPFRadio_iOS
+#endif
 
 final class ScheduleTests: XCTestCase {
     private let day = 20791 // Контрольный эфир 04.12.2026 UTC.

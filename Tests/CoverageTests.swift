@@ -1,6 +1,10 @@
 import Foundation
-@testable import RadioSchedule
 import XCTest
+#if SWIFT_PACKAGE
+    @testable import RadioSchedule
+#else
+    @testable import RPFRadio_iOS
+#endif
 
 final class CoverageTests: XCTestCase {
     let firstDay = 20791 // 4 декабря 2026 UTC — начало контрольного периода.

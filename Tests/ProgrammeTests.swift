@@ -1,6 +1,10 @@
 import Foundation
-@testable import RadioSchedule
 import XCTest
+#if SWIFT_PACKAGE
+    @testable import RadioSchedule
+#else
+    @testable import RPFRadio_iOS
+#endif
 
 final class ProgrammeTests: XCTestCase {
     private func song(_ name: String, seconds: Double = 200) -> Clip {
