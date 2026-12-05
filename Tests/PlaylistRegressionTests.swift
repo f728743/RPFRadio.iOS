@@ -55,16 +55,16 @@ final class PlaylistRegressionTests: XCTestCase {
 
     func testNamedExportMatchesReference() async throws {
         guard let path = ProcessInfo.processInfo.environment["RPF_LIBRARY"] else {
-            throw XCTSkip("Set RPF_LIBRARY to the M4A-PairedNames-r5 reference library")
+            throw XCTSkip("Set RPF_LIBRARY to the 24-station reference library with WKTT and music beds")
         }
         let stations = try await Library.load(URL(fileURLWithPath: path))
-        XCTAssertEqual(stations.count, 23)
+        XCTAssertEqual(stations.count, 24)
         let rows = stations.keys.sorted().map { name in
             name + "|" + fingerprint(stations[name]?.schedule(name: name, day: day) ?? [])
         }
         XCTAssertEqual(
             digest(rows.joined(separator: "\n")),
-            "b4526aaf5e8ed2369c3e8e4d8c0a68b4478bbafacf8c928125074f25af581dd6",
+            "d8053367bfad3421d881d8a5a28ecd8fe784105b66414cba8063412cddb4bcac",
         )
     }
 

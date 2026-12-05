@@ -21,6 +21,28 @@ final class CoverageTests: XCTestCase {
         XCTAssertEqual(picks[2], 11)
     }
 
+    func testEveryStationUsesItsMusicBeds() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RPF_LIBRARY"] else { throw XCTSkip("Set RPF_LIBRARY") }
+        let stations = try await Library.load(URL(fileURLWithPath: path))
+        var count = 0
+        for (name, station) in stations {
+            guard let beds = station.voices["bed"], !beds.isEmpty else { continue }
+            count += 1
+            var missing = Set(beds.map(\.url))
+            for day in firstDay ..< firstDay + 30 {
+                for slot in station.schedule(name: name, day: day) {
+                    if let bed = slot.bed {
+                        XCTAssertTrue(slot.clip.acceptsBed, name)
+                        missing.remove(bed.url)
+                    }
+                }
+                if missing.isEmpty { break }
+            }
+            XCTAssertTrue(missing.isEmpty, "\(name) missing beds: \(missing)")
+        }
+        XCTAssertEqual(count, 16)
+    }
+
     func testBackCountryMonth() async throws {
         guard let path = ProcessInfo.processInfo.environment["RPF_LIBRARY"] else { throw XCTSkip("Set RPF_LIBRARY") }
         let root = URL(fileURLWithPath: path)
