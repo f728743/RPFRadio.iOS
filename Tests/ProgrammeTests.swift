@@ -21,6 +21,27 @@ final class ProgrammeTests: XCTestCase {
         return station
     }
 
+    func testSequentialEpisodesResumeAfterAdsAndWrapIndependently() throws {
+        var radio = try station(#"""
+        {
+          "sequential": ["B90D8504", "41D8A917"],
+          "history": {},
+          "table": {
+            "first": [{"to": "B90D8504", "weights": [1]}],
+            "B90D8504": [{"to": "advert", "weights": [1]}],
+            "advert": [{"to": "41D8A917", "weights": [1]}],
+            "41D8A917": [{"to": "B90D8504", "weights": [1]}]
+          }
+        }
+        """#)
+        radio.pools["B90D8504"] = ["A1", "A2"].map { song($0, seconds: 3600) }
+        radio.pools["41D8A917"] = ["B1", "B2"].map { song($0, seconds: 3600) }
+
+        let slots = radio.schedule(name: "WKTT Talk Radio", day: 20791)
+        XCTAssertEqual(slots.prefix(9).map(\.clip.title),
+                       ["A1", "Sponsor", "B1", "A2", "Sponsor", "B2", "A1", "Sponsor", "B1"])
+    }
+
     func testRulesCanForbidAdsEvenWhenFilesExist() throws {
         let radio =
             try station(

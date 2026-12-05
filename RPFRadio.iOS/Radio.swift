@@ -103,6 +103,7 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
     let fallback: String?
     let table: [String: [Transition]]
     let history: [String: Int]
+    let sequential: Set<String>?
 
     func choose(previous: String, run: Int, time: Double, hour: Double, ended: [String: Double],
                 pools: [String: [Clip]], adGap: Double, random: inout RandomStream) -> String {
@@ -281,6 +282,7 @@ nonisolated extension Station {
         var rotation = VoiceRotation()
         var presentation = RandomStream(state: seed ^ 0x424544)
         var lastContext = -settings.announcementGap
+        var nextPart: [String: Int] = [:]
         var bags: [String: [Clip]] = [:]
         var result: [Slot] = []
         var time = 0.0
@@ -301,7 +303,11 @@ nonisolated extension Station {
             let kind = category.catalogKey
             guard let pool = pools[kind], !pool.isEmpty else { break }
             var clip: Clip
-            if rules?.history[kind] != nil {
+            if rules?.sequential?.contains(kind) == true {
+                let index = nextPart[kind, default: 0]
+                clip = pool[index]
+                nextPart[kind] = (index + 1) % pool.count
+            } else if rules?.history[kind] != nil {
                 let excluded = Set(recent[kind] ?? [])
                 let available = pool.filter { !excluded.contains($0.url) }
                 let choices = available.isEmpty ? pool : available
