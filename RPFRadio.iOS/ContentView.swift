@@ -23,7 +23,7 @@ struct ContentView: View {
                             }
                         } label: {
                             Label(
-                                radio.active ? "Пауза" : "Слушать",
+                                radio.active ? "Pause" : "Play",
                                 systemImage: radio.active ? "pause.fill" : "play.fill",
                             )
                             .frame(maxWidth: .infinity).padding(.vertical, 6)
@@ -33,7 +33,7 @@ struct ContentView: View {
                     }.padding(.vertical, 12)
                 }
                 if let url = URL(string: stream), url.host != nil {
-                    Section("Интернет-радио") {
+                    Section("Internet Radio") {
                         Button(url.host ?? stream) { radio.live = url; radio.play() }
                     }
                 }
@@ -62,34 +62,34 @@ struct ContentView: View {
             .navigationTitle("RPF Radio")
             .toolbar {
                 if radio.live == nil, radio.stations[radio.selected] != nil {
-                    NavigationLink("Эфир") { GuideView(radio: radio) }
+                    NavigationLink("Schedule") { GuideView(radio: radio) }
                 }
-                Button("Источники", systemImage: "plus") { showSource = true }
+                Button("Sources", systemImage: "plus") { showSource = true }
             }
             .sheet(isPresented: $showSource) {
                 NavigationStack {
                     Form {
-                        Button("Открыть локальную медиатеку") {
+                        Button("Open Local Library") {
                             showSource = false
                             Task { await radio.load() }
                         }
-                        Section("Адрес потока или папки с rpf_radio.json") {
+                        Section("Stream or Library URL") {
                             TextField("https://", text: $address).keyboardType(.URL)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                             if let url = URL(string: address), url.scheme == "https", url.host != nil {
-                                Button("Слушать интернет-радио") {
+                                Button("Play Internet Radio") {
                                     stream = address
                                     radio.live = url
                                     showSource = false
                                     radio.play()
                                 }
-                                Button("Открыть сетевую медиатеку") {
+                                Button("Open Remote Library") {
                                     showSource = false
                                     Task { await radio.load(url) }
                                 }
                             }
                         }
-                    }.navigationTitle("Источники")
+                    }.navigationTitle("Sources")
                 }
             }
             .task { await radio.load() }
@@ -110,7 +110,7 @@ private struct GuideView: View {
     var body: some View {
         VStack {
             if BroadcastClock.testDay == nil {
-                DatePicker("Эфир", selection: $date, displayedComponents: .date)
+                DatePicker("Schedule", selection: $date, displayedComponents: .date)
                     .padding(.horizontal)
             } else {
                 Text(date, style: .date)

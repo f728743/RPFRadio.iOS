@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 nonisolated enum BroadcastClock {
-    // Установите testDay = nil, чтобы вернуть текущую дату в Debug.
+    // Set testDay to nil to use the current date in debug builds.
     #if DEBUG
         static let testDay: DateComponents? = DateComponents(year: 2026, month: 12, day: 4)
     #else
@@ -178,8 +178,8 @@ nonisolated struct Slot: Sendable {
     }
 
     enum Context: String, Sendable {
-        case weather = "Погода"
-        case timeOfDay = "Время суток"
+        case weather = "Weather"
+        case timeOfDay = "Time of Day"
     }
 
     let start: Double
@@ -208,10 +208,10 @@ nonisolated struct Slot: Sendable {
             return context.rawValue + " · " + clip.guideName
         }
         switch category {
-        case .advert: return "Реклама · " + clip.guideName
-        case .djBanter, .djBanterStory: return "Ведущий · " + clip.guideName
-        case .talk, .talkNight: return "Разговор · " + clip.guideName
-        case .news: return "Новости · " + clip.guideName
+        case .advert: return "Ad · " + clip.guideName
+        case .djBanter, .djBanterStory: return "Host · " + clip.guideName
+        case .talk, .talkNight: return "Talk · " + clip.guideName
+        case .news: return "News · " + clip.guideName
         default: return clip.guideName
         }
     }
@@ -444,7 +444,7 @@ nonisolated struct GuideEntry: Identifiable {
                 let start = midnight.addingTimeInterval(slot.start)
                 let duration = min(slot.clip.duration, 86400 - slot.start)
                 guard start < interval.end, start.addingTimeInterval(duration) > interval.start else { continue }
-                let prefix = start < interval.start ? "вчера " : ""
+                let prefix = start < interval.start ? "yesterday " : ""
                 var lines = slot.spokenParts.compactMap { part -> String? in
                     guard part.offset + part.clip.duration <= duration else { return nil }
                     let time = clock.string(from: start.addingTimeInterval(part.offset))
@@ -452,13 +452,13 @@ nonisolated struct GuideEntry: Identifiable {
                     if part.clip.url == slot.voice?.url, let marker = slot.clip.intro?.upperBound {
                         let over = part.offset + part.clip.duration - marker
                         if over > 0 {
-                            suffix = " (+" + String(Int(ceil(over))) + " с за меткой)"
+                            suffix = " (+" + String(Int(ceil(over))) + "s past cue)"
                         }
                     }
                     return "\(time)  DJ · \(part.clip.guideName)" + suffix
                 }
                 if let bed = slot.bed {
-                    lines.append(clock.string(from: start) + "  Подложка · " + bed.guideName)
+                    lines.append(clock.string(from: start) + "  Music Bed · " + bed.guideName)
                 }
                 let overlay = lines.isEmpty ? nil : lines.joined(separator: "\n    ")
                 rows.append(GuideEntry(id: start, main: prefix + clock.string(from: start) + "  " + slot.guideLabel,

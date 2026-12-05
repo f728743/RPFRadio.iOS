@@ -7,7 +7,7 @@ import XCTest
 #endif
 
 final class ScheduleTests: XCTestCase {
-    private let day = 20791 // Контрольный эфир 04.12.2026 UTC.
+    private let day = 20791 // Reference broadcast (December 4, 2026 UTC).
 
     private func clip(_ name: String, _ duration: Double = 190.5335, intro: Range<Double>? = nil) -> Clip {
         Clip(url: URL(fileURLWithPath: "/radio/\(name).m4a"), title: name,
@@ -185,8 +185,8 @@ final class ScheduleTests: XCTestCase {
         let rows = GuideEntry.entries(for: Date(timeIntervalSince1970: 0), calendar: calendar) {
             radio.schedule(name: "FM", day: $0)
         }
-        XCTAssertTrue(rows.contains { $0.main.hasSuffix("  Новости · bulletin.m4a") })
-        XCTAssertTrue(rows.contains { $0.main.hasSuffix("  Реклама · spot.m4a") })
+        XCTAssertTrue(rows.contains { $0.main.hasSuffix("  News · bulletin.m4a") })
+        XCTAssertTrue(rows.contains { $0.main.hasSuffix("  Ad · spot.m4a") })
     }
 
     func testPrintedGuideUsesLocalTimeAndIndentsOnlyAudibleOverlays() throws {

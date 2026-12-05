@@ -50,7 +50,7 @@ final class PlaylistRegressionTests: XCTestCase {
         XCTAssertTrue(slots.contains { $0.context == .weather })
         XCTAssertTrue(slots.contains { $0.bed != nil })
         XCTAssertTrue(slots.contains { $0.closingVoice?.relativePath == "lead.m4a" })
-        XCTAssertEqual(fingerprint(slots), "366b0a50406b2d9fa0823ccf8f9c3fe0fc72a5dbfa925726f88c3abff1d704a4")
+        XCTAssertEqual(fingerprint(slots), "d00efa49b827dbfab6ccd4e597bee69d069a8c0bdfa4fd2bb63c02d77c81d1e4")
     }
 
     func testNamedExportMatchesReference() async throws {
@@ -64,7 +64,7 @@ final class PlaylistRegressionTests: XCTestCase {
         }
         XCTAssertEqual(
             digest(rows.joined(separator: "\n")),
-            "d0466e508e26422a37be53824ae19d690e055cc8e68ead2bebfe1c778923f3cd",
+            "b4526aaf5e8ed2369c3e8e4d8c0a68b4478bbafacf8c928125074f25af581dd6",
         )
     }
 

@@ -7,7 +7,7 @@ import XCTest
 #endif
 
 final class CoverageTests: XCTestCase {
-    let firstDay = 20791 // 4 декабря 2026 UTC — начало контрольного периода.
+    let firstDay = 20791 // Start of the reference period (December 4, 2026 UTC).
 
     func testRotationPrefersFitThenUsesEveryEligibleVoice() {
         let options = [5.0, 3.0, 11.0].map {

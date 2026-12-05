@@ -6,7 +6,7 @@ import SwiftUI
     var stations: [String: Station] = [:]
     var selected = ""
     var stationName: String {
-        stations[selected]?.name ?? "Выберите станцию"
+        stations[selected]?.name ?? "Select a Station"
     }
 
     private var sources: [URL: [String: Station]] = [:]
@@ -21,7 +21,7 @@ import SwiftUI
 
     func load(_ remote: URL? = nil) async {
         stop()
-        message = "Читаю медиатеку…"
+        message = "Loading library…"
         let request = UUID()
         loadID = request
         let folder = URL.applicationSupportDirectory.appending(path: "RPFRadio/Libraries")
@@ -61,7 +61,7 @@ import SwiftUI
         }
         live = nil
         message = failures
-            .first ?? (stations.isEmpty ? "Добавьте библиотеку с rpf_radio.json" : "Станций: \(stations.count)")
+            .first ?? (stations.isEmpty ? "Add a library with rpf_radio.json" : "Stations: \(stations.count)")
     }
 
     func stop() {
@@ -84,7 +84,7 @@ import SwiftUI
             }
         #endif
         active = true
-        message = "Настройка…"
+        message = "Tuning in…"
         task = Task {
             do {
                 try AVAudioSession.sharedInstance().setCategory(.playback)
@@ -138,7 +138,7 @@ import SwiftUI
                     if let current = queue.currentItem {
                         let ids = Set(queue.items().map(ObjectIdentifier.init))
                         titles = titles.filter { ids.contains($0.key) }
-                        message = queue.timeControlStatus == .waitingToPlayAtSpecifiedRate ? "Буферизация…" :
+                        message = queue.timeControlStatus == .waitingToPlayAtSpecifiedRate ? "Buffering…" :
                             titles[ObjectIdentifier(current)] ?? live?.host ?? ""
                     } else if live != nil {
                         throw URLError(.networkConnectionLost)

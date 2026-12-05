@@ -178,8 +178,8 @@ final class ProgrammeTests: XCTestCase {
         let stations = try await Library.load(URL(fileURLWithPath: path))
         XCTAssertFalse(stations.isEmpty)
         print(
-            "| Станция | Песен | Роликов | Роликов в блоке¹ | Время рекламы, % | Новостей |" +
-                " Речевых вставок² | Outro и подводки |",
+            "| Station | Songs | Ads | Ads per break¹ | Ad time, % | News |" +
+                " Speech segments² | Outros and segues |",
         )
         print("|---|---:|---:|---|---:|---:|---:|---:|")
         for name in stations.keys.sorted() {

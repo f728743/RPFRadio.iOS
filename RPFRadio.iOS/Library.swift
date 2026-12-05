@@ -123,7 +123,7 @@ nonisolated struct Library: Decodable {
     let lists: [String: [String]]?
 
     static func invalid(_ key: String) -> NSError {
-        NSError(domain: "RPFRadio", code: 1, userInfo: [NSLocalizedDescriptionKey: "Ошибка rpf_radio.json · " + key])
+        NSError(domain: "RPFRadio", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid rpf_radio.json · " + key])
     }
 
     static func load(_ root: URL) async throws -> [String: Station] {
