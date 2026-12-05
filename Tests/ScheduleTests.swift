@@ -3,7 +3,7 @@ import XCTest
 @testable import RadioSchedule
 
 final class ScheduleTests: XCTestCase {
-    private let day = 21_000
+    private let day = 20_791 // Контрольный эфир 04.12.2026 UTC.
 
     private func clip(_ name: String, _ duration: Double = 190.5335, intro: Range<Double>? = nil) -> Clip {
         Clip(url: URL(fileURLWithPath: "/radio/\(name).m4a"), title: name,
@@ -80,13 +80,15 @@ final class ScheduleTests: XCTestCase {
     func testSpecificVoiceWinsAndLongVoiceFallsBackToGeneric() {
         var radio = station
         radio.voices["dj_intro_A"] = [clip("specific", 5)]
-        radio.voices["dj_intro_B"] = [clip("too long", 5.001)]
+        radio.voices["dj_intro_B"] = [clip("too long", 200)]
+        radio.voices["dj_intro_C"] = [clip("long intro", 11)]
         let slots = radio.schedule(name: "FM", day: day)
         func voices(_ title: String) -> Set<String> {
             Set(slots.filter { $0.clip.title == title }.compactMap { $0.voice?.title })
         }
         XCTAssertEqual(voices("A"), ["specific"])
         XCTAssertEqual(voices("B"), ["voice"])
+        XCTAssertEqual(voices("C"), ["long intro"])
     }
 
     func testSingleTrackLoopsWithoutVoiceOutsideWindow() {

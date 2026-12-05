@@ -160,6 +160,16 @@ import Observation
                                timeRange: CMTimeRange(start: time(end), end: time(min(duration,end+0.35))))
             mix.inputParameters = [gain]
         }
+        if let bed = slot.bed {
+            let length = min(bed.duration, duration)
+            if let layer = try? await add(bed, at: 0, limit: length) {
+                let level = AVMutableAudioMixInputParameters(track: layer)
+                level.setVolume(0.25, at: .zero)
+                level.setVolumeRamp(fromStartVolume: 0.25, toEndVolume: 0,
+                                    timeRange: CMTimeRange(start: time(max(0, length - 0.5)), end: time(length)))
+                mix.inputParameters.append(level)
+            }
+        }
         let item = AVPlayerItem(asset: composition)
         item.audioMix = mix
         return item

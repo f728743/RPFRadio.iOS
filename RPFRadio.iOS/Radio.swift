@@ -31,6 +31,8 @@ nonisolated struct Clip: Sendable {
     var relativePath: String? = nil
     var outro: Range<Double>? = nil
 
+    var acceptsBed = false
+
     var guideName: String {
         let stem = url.deletingPathExtension().lastPathComponent
         let hash = stem.components(separatedBy: "__bank_")[0]
@@ -137,6 +139,8 @@ nonisolated struct Slot: Sendable {
     let voice: Clip?
     var category = "music"
     var closingVoice: Clip?
+    var bed: Clip?
+    var context: String?
 
     var spokenParts: [(clip: Clip, offset: Double)] {
         var parts: [(Clip, Double)] = []
@@ -148,6 +152,7 @@ nonisolated struct Slot: Sendable {
     }
 
     var guideLabel: String {
+        if let context { return context + " · " + clip.guideName }
         switch category {
         case "advert": return "Реклама · " + clip.guideName
         case "dj_banter", "dj_banter_story": return "Ведущий · " + clip.guideName
@@ -169,11 +174,44 @@ nonisolated struct RandomStream {
     }
 }
 
+// Prefer the least recently aired eligible recording within this UTC day.
+nonisolated struct VoiceRotation {
+    private var last: [URL: Int] = [:]
+    private var count = 0
+
+    mutating func pick(_ clips: [Clip], preferredLength: Double = .infinity,
+                       random: inout RandomStream) -> Clip? {
+        guard let oldest = clips.map({ last[$0.url, default: -1] }).min() else { return nil }
+        let due = clips.filter { last[$0.url, default: -1] == oldest }
+        let short = due.filter { $0.duration <= preferredLength }
+        let choices = short.isEmpty ? due : short
+        let clip = choices[random.draw(choices.count)]
+        last[clip.url] = count
+        count += 1
+        return clip
+    }
+}
+
+nonisolated enum StationContext {
+    static func keys(at instant: Date) -> [String] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let hour = calendar.component(.hour, from: instant)
+        let period = hour < 5 ? "night" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : hour < 22 ? "evening" : "night"
+        let block = Int64(floor(instant.timeIntervalSince1970 / 21600))
+        var weather = RandomStream(state: UInt64(bitPattern: block) ^ 0x57454154484552)
+        return ["dj_tod_" + period, weather.draw(3) == 0 ? "dj_weather_bad" : "dj_weather_good"]
+    }
+}
+
 nonisolated extension Station {
     func schedule(name: String, day: Int) -> [Slot] {
         let seed = SHA256.hash(data: Data("\(name)|\(day)".utf8)).prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         var random = RandomStream(state: seed)
         var dj = RandomStream(state: seed ^ 12345)
+        var rotation = VoiceRotation()
+        var presentation = RandomStream(state: seed ^ 0x424544)
+        var lastContext = -1800.0
         var bags: [String: [Clip]] = [:]
         var result: [Slot] = []
         var time = 0.0
@@ -204,14 +242,12 @@ nonisolated extension Station {
                 }
             }
             guard let pool = pools[kind], !pool.isEmpty else { break }
-            let clip: Clip
-            if let history = rules?.history[kind] {
+            var clip: Clip
+            if rules?.history[kind] != nil {
                 let excluded = Set(recent[kind] ?? [])
                 let available = pool.filter { !excluded.contains($0.url) }
                 let choices = available.isEmpty ? pool : available
                 clip = choices[random.draw(choices.count)]
-                let limit = min(max(0, history), pool.count - 1)
-                recent[kind] = Array(((recent[kind] ?? []) + [clip.url]).suffix(limit))
             } else {
                 if bags[kind]?.isEmpty != false { bags[kind] = pool }
                 var index = random.draw(bags[kind]!.count)
@@ -222,15 +258,33 @@ nonisolated extension Station {
             }
             var voice: Clip?
             if kind == "music", let window = clip.intro, dj.draw(2) == 0 {
+                let limit = min(clip.duration, 86400 - time)
                 for key in ["dj_intro_" + clip.alias, "dj_intro"] {
-                    let options = (voices[key] ?? []).filter { $0.duration <= window.upperBound - window.lowerBound }
-                    if !options.isEmpty {
-                        voice = options[dj.draw(options.count)]
-                        break
+                    let options = (voices[key] ?? []).filter { window.lowerBound + $0.duration <= limit }
+                    voice = rotation.pick(options, preferredLength: window.upperBound - window.lowerBound, random: &dj)
+                    if voice != nil { break }
+                }
+            }
+            var context: String?
+            if kind == "dj_banter", time - lastContext >= 1800, presentation.draw(3) == 0 {
+                let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
+                let keys = StationContext.keys(at: instant).filter { voices[$0]?.isEmpty == false }
+                if !keys.isEmpty {
+                    let key = keys[presentation.draw(keys.count)]
+                    let options = voices[key, default: []].filter { time + $0.duration <= 86400 }
+                    if let announcement = rotation.pick(options, random: &presentation) {
+                        clip = announcement
+                        lastContext = time
+                        context = key.hasPrefix("dj_weather") ? "Погода" : "Время суток"
                     }
                 }
             }
-            result.append(Slot(start: time, clip: clip, voice: voice, category: kind))
+            if context == nil, let history = rules?.history[kind] {
+                let limit = min(max(0, history), pool.count - 1)
+                recent[kind] = Array(((recent[kind] ?? []) + [clip.url]).suffix(limit))
+            }
+            let bed = clip.acceptsBed ? rotation.pick(voices["music_bed", default: []], random: &presentation) : nil
+            result.append(Slot(start: time, clip: clip, voice: voice, category: kind, bed: bed, context: context))
             time += clip.duration
             run = kind == previous ? run + 1 : 1
             previous = kind
@@ -243,15 +297,18 @@ nonisolated extension Station {
             guard slot.category == "music", let window = slot.clip.outro else { continue }
             let next = index + 1 < result.count ? result[index + 1].category : ""
             let lead = next == "news" ? "dj_to_news" : next == "advert" ? "dj_to_ads" : ""
-            for key in [lead, "dj_outro_" + slot.clip.alias, "dj_outro"] where !key.isEmpty {
-                let candidates = (voices[key] ?? []).filter { voice in
+            let specific = voices["dj_outro_" + slot.clip.alias, default: []]
+            let ordinary = specific + voices["dj_outro", default: []]
+            let groups = lead.isEmpty ? [(ordinary, 35)] : [(voices[lead, default: []], 70), (ordinary, 35)]
+            for (pool, chance) in groups {
+                let candidates = pool.filter { voice in
                     let start = window.upperBound - voice.duration
                     let introEnd = (slot.clip.intro?.lowerBound ?? 0) + (slot.voice?.duration ?? 0)
                     return start >= max(window.lowerBound, introEnd) && slot.start + window.upperBound <= 86400
                 }
                 guard !candidates.isEmpty else { continue }
-                if closing.draw(100) < (key == lead ? 70 : 35) {
-                    result[index].closingVoice = candidates[closing.draw(candidates.count)]
+                if closing.draw(100) < chance {
+                    result[index].closingVoice = rotation.pick(candidates, random: &closing)
                 }
                 break
             }
@@ -267,6 +324,7 @@ nonisolated enum Library {
             let relative_file: String?
             let packet_seconds: Double?
             let wave_name: String?
+            let sha256: String?
         }
         let items: [String: File]
     }
@@ -302,6 +360,14 @@ nonisolated enum Library {
             return data
         }
         let decoder = JSONDecoder()
+        #if SWIFT_PACKAGE
+        let bundle = Bundle.module
+        #else
+        let bundle = Bundle.main
+        #endif
+        let dryFile = try bundle.url(forResource: "dry-banter", withExtension: "json")
+            .map { try Data(contentsOf: $0) }
+        let dryHashes = try dryFile.map { try decoder.decode(Set<String>.self, from: $0) } ?? []
         let manifest = try decoder.decode(Manifest.self, from: await bytes("export_manifest.json"))
         let catalog = try decoder.decode(Catalog.self, from: await bytes("metadata/catalog.json"))
         var stations: [String: Station] = [:]
@@ -331,12 +397,14 @@ nonisolated enum Library {
             func clip(_ alias: String) -> Clip {
                 Clip(url: url, title: label.isEmpty ? name : label, duration: duration,
                      intro: window(0x449687ba, 0x2cc6e05e), alias: alias, relativePath: path,
-                     outro: window(0x7dce9fa0, 0x71d8dcad))
+                     outro: window(0x7dce9fa0, 0x71d8dcad), acceptsBed: dryHashes.contains(file.sha256 ?? ""))
             }
             if stream.global_categories?.contains("news") == true { news.append(clip("")) }
             for member in stream.memberships {
                 let station = member.station
-                if ["dj_intro_", "dj_outro_", "dj_to_news_", "dj_to_ads_"].contains(where: name.hasPrefix), let split = name.lastIndex(of: "_") {
+                if member.category == "music_bed" {
+                    stations[station, default: Station()].voices["music_bed", default: []].append(clip(""))
+                } else if ["dj_tod_", "dj_weather_", "dj_intro_", "dj_outro_", "dj_to_news_", "dj_to_ads_"].contains(where: name.hasPrefix), let split = name.lastIndex(of: "_") {
                     stations[station, default: Station()].voices[String(name[..<split]), default: []].append(clip(""))
                 } else {
                     let kind = member.category
@@ -405,11 +473,17 @@ nonisolated struct GuideEntry: Identifiable {
                 let duration = min(slot.clip.duration, 86400 - slot.start)
                 guard start < interval.end, start.addingTimeInterval(duration) > interval.start else { continue }
                 let prefix = start < interval.start ? "вчера " : ""
-                let lines = slot.spokenParts.compactMap { part -> String? in
+                var lines = slot.spokenParts.compactMap { part -> String? in
                     guard part.offset + part.clip.duration <= duration else { return nil }
                     let time = clock.string(from: start.addingTimeInterval(part.offset))
-                    return "\(time)  DJ · \(part.clip.guideName)"
+                    var suffix = ""
+                    if part.clip.url == slot.voice?.url, let marker = slot.clip.intro?.upperBound {
+                        let over = part.offset + part.clip.duration - marker
+                        if over > 0 { suffix = " (+" + String(Int(ceil(over))) + " с за меткой)" }
+                    }
+                    return "\(time)  DJ · \(part.clip.guideName)" + suffix
                 }
+                if let bed = slot.bed { lines.append(clock.string(from: start) + "  Подложка · " + bed.guideName) }
                 let overlay = lines.isEmpty ? nil : lines.joined(separator: "\n    ")
                 rows.append(GuideEntry(id: start, main: prefix + clock.string(from: start) + "  " + slot.guideLabel,
                                        overlay: overlay))

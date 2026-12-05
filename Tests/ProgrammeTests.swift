@@ -64,7 +64,7 @@ final class ProgrammeTests: XCTestCase {
             var blocks: [Int] = []
             var run = 0
             for slot in slots {
-                XCTAssertTrue(station.pools[slot.category]?.contains(where: { $0.url == slot.clip.url }) == true)
+                XCTAssertTrue(slot.context != nil || station.pools[slot.category]?.contains(where: { $0.url == slot.clip.url }) == true)
                 if slot.category == "advert" { run += 1 }
                 else if run > 0 { blocks.append(run); run = 0 }
             }
