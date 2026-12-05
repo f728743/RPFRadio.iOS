@@ -116,20 +116,6 @@ final class ScheduleTests: XCTestCase {
         XCTAssertTrue(slots.allSatisfy { $0.category == .ident && $0.voice == nil })
     }
 
-    func testGuideUsesRelativePathsOnlyForExtractorHashes() {
-        let files = [
-            "1901.m4a", "walk_softly.m4a", "02Ab45ef.m4a", "12345678.m4a",
-            "02ab45ef__bank_00000001830042e0_stream_00186.m4a",
-        ]
-        for file in files {
-            let path = "core.radiostation.back_country_radio/djspeech/" + file
-            let url = URL(fileURLWithPath: "/simulation/library").appendingPathComponent(path)
-            let audio = Clip(url: url, title: "Display title", duration: 4, intro: nil, alias: "", relativePath: path)
-            let expected = ["1901.m4a", "walk_softly.m4a"].contains(file) ? file : path
-            XCTAssertEqual(audio.guideName, expected)
-        }
-    }
-
     func testBroadcastClockPreservesLocalTimeAcrossMidnight() throws {
         let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 10800))
         var calendar = Calendar(identifier: .gregorian)

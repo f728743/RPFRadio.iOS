@@ -29,107 +29,14 @@ nonisolated struct Clip: Sendable {
     let intro: Range<Double>?
     let alias: String
     var relativePath: String?
+    var guideLabel: String?
     var outro: Range<Double>?
 
     var acceptsBed = false
     var sourceStart = 0.0
     var linked: Set<String> = []
 
-    var guideName: String {
-        let stem = url.deletingPathExtension().lastPathComponent
-        let hash = stem.components(separatedBy: "__bank_")[0]
-        if hash.count == 8, hash.allSatisfy(\.isHexDigit), let relativePath {
-            return relativePath
-        }
-        return url.lastPathComponent
-    }
-}
-
-nonisolated struct ProgrammeRules: Decodable, Sendable {
-    struct Transition: Decodable, Sendable {
-        let category: String
-        let factors: [Factor]
-
-        enum CodingKeys: String, CodingKey {
-            case category = "to"
-            case factors = "weights"
-        }
-    }
-
-    enum Factor: Decodable, Sendable {
-        case constant(Double)
-        case count(String, [Double])
-        case curve(String, String, [[Double]])
-
-        init(from decoder: Decoder) throws {
-            if let number = try? decoder.singleValueContainer().decode(Double.self) {
-                self = .constant(number)
-                return
-            }
-            var fields = try decoder.unkeyedContainer()
-            let kind = try fields.decode(String.self)
-            let category = try fields.decode(String.self)
-            if kind == "runLength" {
-                self = try .count(category, fields.decode([Double].self))
-            } else {
-                self = try .curve(kind, category, fields.decode([[Double]].self))
-            }
-        }
-
-        func value(previous: String, run: Int, time: Double, hour: Double, ended: [String: Double]) -> Double {
-            switch self {
-            case let .constant(number): return number
-            case let .count(category, weights):
-                guard !weights.isEmpty else { return 0 }
-                let index = category == previous ? max(0, run - 1) : 0
-                return weights[min(index, weights.count - 1)]
-            case let .curve(kind, category, points):
-                guard kind == "secondsSince" || kind == "hour", let first = points.first,
-                      first.count == 2 else { return 0 }
-                let position = kind == "hour" ? hour : time - (ended[category] ?? 0)
-                var left = first
-                for right in points.dropFirst() where right.count == 2 {
-                    if position < right[0] {
-                        guard position > left[0] else { return left[1] }
-                        return left[1] + (right[1] - left[1]) * (position - left[0]) / (right[0] - left[0])
-                    }
-                    left = right
-                }
-                return left[1]
-            }
-        }
-    }
-
-    let fallback: String?
-    let table: [String: [Transition]]
-    let history: [String: Int]
-    let sequential: Set<String>?
-
-    func choose(previous: String, run: Int, time: Double, hour: Double, ended: [String: Double],
-                pools: [String: [Clip]], adGap: Double, random: inout RandomStream) -> String {
-        for key in [previous, "first"] {
-            var choices: [(category: String, upper: Double)] = []
-            var sum = 0.0
-            for row in table[key] ?? [] where pools[row.category]?.isEmpty == false {
-                if row.category == "advert", previous != "advert",
-                   let lastBreak = ended["advert"], time - lastBreak < adGap {
-                    continue
-                }
-                let weight = row.factors.reduce(1.0) { product, factor in
-                    product * max(0, factor.value(previous: previous, run: run, time: time, hour: hour, ended: ended))
-                }
-                if weight > 0 {
-                    sum += weight
-                    choices.append((row.category, sum))
-                }
-            }
-            if !choices.isEmpty {
-                let draw = Double(random.draw(1 << 30)) / Double(1 << 30) * sum
-                return choices.first(where: { draw < $0.upper })!.category
-            }
-        }
-        return fallback ?? "music"
-    }
+    var guideName: String { guideLabel ?? url.lastPathComponent }
 }
 
 nonisolated struct Station: Sendable {
@@ -138,9 +45,9 @@ nonisolated struct Station: Sendable {
     var zone = TimeZone(identifier: "America/New_York")!
     var settings = BroadcastSettings.standard
     var program: FragmentProgram?
-    var shuffle = "music"
+    var shuffle: CategoryID = "music"
     var rules: ProgrammeRules?
-    var pools: [String: [Clip]] = [:]
+    var pools: [CategoryID: [Clip]] = [:]
     var voices: [String: [Clip]] = [:]
 }
 
@@ -149,7 +56,7 @@ nonisolated struct Slot: Sendable {
         case music, advert, ident, news, djBanter, djBanterStory, talk, talkNight
         case other(String)
 
-        init(catalogKey: String) {
+        init(catalogKey: CategoryID) {
             switch catalogKey {
             case "music": self = .music
             case "advert": self = .advert
@@ -163,7 +70,7 @@ nonisolated struct Slot: Sendable {
             }
         }
 
-        var catalogKey: String {
+        var catalogKey: CategoryID {
             switch self {
             case .music: "music"
             case .advert: "advert"
@@ -282,46 +189,23 @@ nonisolated extension Station {
         var rotation = VoiceRotation()
         var presentation = RandomStream(state: seed ^ 0x424544)
         var lastContext = -settings.announcementGap
-        var nextPart: [String: Int] = [:]
-        var bags: [String: [Clip]] = [:]
+        var clips = ClipRotation(rules: rules)
         var result: [Slot] = []
         var time = 0.0
         var previous = "first"
         var run = 0
-        var ended: [String: Double] = [:]
-        var recent: [String: [URL]] = [:]
+        var ended: [CategoryID: Double] = [:]
 
         while time < 86400 {
-            var category = Slot.Category(catalogKey: shuffle)
+            var kind = shuffle
             if let rules {
                 let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
                 let seconds = (Int(time) + zone.secondsFromGMT(for: instant) + 86400) % 86400
-                let key = rules.choose(previous: previous, run: run, time: time, hour: Double(seconds / 1800) / 2,
+                kind = rules.choose(previous: previous, run: run, time: time, hour: Double(seconds / 1800) / 2,
                                        ended: ended, pools: pools, adGap: settings.adGap, random: &random)
-                category = Slot.Category(catalogKey: key)
             }
-            let kind = category.catalogKey
             guard let pool = pools[kind], !pool.isEmpty else { break }
-            var clip: Clip
-            if rules?.sequential?.contains(kind) == true {
-                let index = nextPart[kind, default: 0]
-                clip = pool[index]
-                nextPart[kind] = (index + 1) % pool.count
-            } else if rules?.history[kind] != nil {
-                let excluded = Set(recent[kind] ?? [])
-                let available = pool.filter { !excluded.contains($0.url) }
-                let choices = available.isEmpty ? pool : available
-                clip = choices[random.draw(choices.count)]
-            } else {
-                if bags[kind]?.isEmpty != false {
-                    bags[kind] = pool
-                }
-                var index = random.draw(bags[kind]!.count)
-                if bags[kind]!.count > 1, bags[kind]![index].url == result.last?.clip.url {
-                    index = (index + 1) % bags[kind]!.count
-                }
-                clip = bags[kind]!.remove(at: index)
-            }
+            var clip = clips.nextClip(kind, pool: pool, previous: result.last?.clip.url, random: &random)
             var voice: Clip?
             if settings.overlayCategories.contains(kind), let window = clip.intro,
                introRandom.chance(settings.introPercent) {
@@ -354,12 +238,12 @@ nonisolated extension Station {
                     }
                 }
             }
-            if context == nil, let history = rules?.history[kind] {
-                let limit = min(max(0, history), pool.count - 1)
-                recent[kind] = Array(((recent[kind] ?? []) + [clip.url]).suffix(limit))
+            if context == nil {
+                clips.record(clip, in: kind, poolSize: pool.count)
             }
             let bed = clip.acceptsBed ? rotation.pick(voices["bed", default: []], random: &presentation) : nil
-            result.append(Slot(start: time, clip: clip, voice: voice, category: category, bed: bed, context: context))
+            result.append(Slot(start: time, clip: clip, voice: voice,
+                               category: Slot.Category(catalogKey: kind), bed: bed, context: context))
             time += clip.duration
             run = kind == previous ? run + 1 : 1
             previous = kind

@@ -20,7 +20,7 @@ final class LibraryTests: XCTestCase {
         {"version":1,"title":"Example","timeZone":"UTC",
          "settings":{"overlayCategories":["songs"],"introPercent":100,"adGap":42},
          "tracks":{"a":{"path":"any folder/01.m4a","duration":300,"intro":[3,7],"alias":"song"},
-                   "b":{"path":"other/02.m4a","duration":8}},
+                   "b":{"path":"other/02.m4a","guideName":"Station ID","duration":8}},
          "lists":{"songs":["a"]},
          "stations":[
            {"name":"A","playlist":{"shuffle":"songs","pools":{"songs":"songs"},"voices":{"intro:song":["b"]}}},
@@ -33,6 +33,8 @@ final class LibraryTests: XCTestCase {
         """#)
         let enabled = try XCTUnwrap(stations["A"])
         let disabled = try XCTUnwrap(stations["B"])
+        XCTAssertEqual(enabled.voices["intro:song"]?.first?.guideName, "Station ID")
+        XCTAssertEqual(enabled.pools["songs"]?.first?.guideName, "01.m4a")
         XCTAssertEqual(disabled.settings.adGap, 42)
         XCTAssertEqual(enabled.schedule(name: "A", day: 0).first?.voice?.relativePath, "other/02.m4a")
         XCTAssertNil(disabled.schedule(name: "B", day: 0).first?.voice)

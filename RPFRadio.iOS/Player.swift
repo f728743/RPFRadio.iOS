@@ -2,7 +2,17 @@ import AVFoundation
 import Observation
 import SwiftUI
 
+private actor PlaybackSession {
+    func activate() throws {
+        try Task.checkCancellation()
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback)
+        try session.setActive(true)
+    }
+}
+
 @Observable final class Player {
+    private let session = PlaybackSession()
     var stations: [String: Station] = [:]
     var selected = ""
     var stationName: String {
@@ -87,8 +97,8 @@ import SwiftUI
         message = "Tuning in…"
         task = Task {
             do {
-                try AVAudioSession.sharedInstance().setCategory(.playback)
-                try AVAudioSession.sharedInstance().setActive(true)
+                try await session.activate()
+                try Task.checkCancellation()
                 var nextSlot: BroadcastCursor?
                 if let live {
                     queue.insert(AVPlayerItem(url: live), after: nil)

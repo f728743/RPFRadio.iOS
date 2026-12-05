@@ -1,8 +1,8 @@
 import Foundation
 
 nonisolated struct BroadcastSettings: Sendable {
-    var overlayCategories: Set<String>
-    var announcementCategories: Set<String>
+    var overlayCategories: Set<CategoryID>
+    var announcementCategories: Set<CategoryID>
     var adGap: Double
     var introPercent: Int
     var outroPercent: Int
@@ -28,8 +28,8 @@ nonisolated struct BroadcastSettings: Sendable {
     )
 
     struct Overrides: Decodable {
-        var overlayCategories: Set<String>?
-        var announcementCategories: Set<String>?
+        var overlayCategories: Set<CategoryID>?
+        var announcementCategories: Set<CategoryID>?
         var adGap: Double?
         var introPercent: Int?
         var outroPercent: Int?
@@ -63,7 +63,7 @@ nonisolated struct Library: Decodable {
     struct Track: Decodable {
         let path: String
         let duration: Double
-        let title, alias: String?
+        let title, alias, guideName: String?
         let intro, outro: [Double]?
         let bed: Bool?
         let start: Double?
@@ -82,7 +82,8 @@ nonisolated struct Library: Decodable {
             let url = root.appendingPathComponent(path)
             return try Clip(url: url, title: title ?? url.deletingPathExtension().lastPathComponent,
                             duration: duration, intro: window(intro), alias: alias ?? "", relativePath: path,
-                            outro: window(outro), acceptsBed: bed ?? false, sourceStart: start ?? 0,
+                            guideLabel: guideName, outro: window(outro), acceptsBed: bed ?? false,
+                            sourceStart: start ?? 0,
                             linked: Set(linked ?? []))
         }
     }
@@ -107,9 +108,9 @@ nonisolated struct Library: Decodable {
     }
 
     struct Playlist: Decodable {
-        let pools: [String: Pool]?
+        let pools: [CategoryID: Pool]?
         let voices: [String: [String]]?
-        let shuffle: String?
+        let shuffle: CategoryID?
         let settings: BroadcastSettings.Overrides?
         let rules: ProgrammeRules?
         let graph: FragmentGraph?
