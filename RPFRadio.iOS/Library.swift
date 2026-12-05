@@ -13,9 +13,19 @@ nonisolated struct BroadcastSettings: Sendable {
     var badWeatherEvery: Int
     var periods: [String: Int]
 
-    static let standard = Self(overlayCategories: ["music"], announcementCategories: ["dj_banter"], adGap: 1200, introPercent: 50, outroPercent: 35, leadPercent: 70,
-                               announcementEvery: 3, announcementGap: 1800, weatherSeconds: 21600,
-                               badWeatherEvery: 3, periods: ["morning":5,"afternoon":12,"evening":18,"night":22])
+    static let standard = Self(
+        overlayCategories: ["music"],
+        announcementCategories: ["dj_banter"],
+        adGap: 1200,
+        introPercent: 50,
+        outroPercent: 35,
+        leadPercent: 70,
+        announcementEvery: 3,
+        announcementGap: 1800,
+        weatherSeconds: 21600,
+        badWeatherEvery: 3,
+        periods: ["morning": 5, "afternoon": 12, "evening": 18, "night": 22],
+    )
 
     struct Overrides: Decodable {
         var overlayCategories: Set<String>?
@@ -67,7 +77,7 @@ nonisolated struct Library: Decodable {
                 guard pair.count == 2, pair[0] >= 0, pair[0] < pair[1], pair[1] <= duration else {
                     throw Library.invalid(path)
                 }
-                return pair[0]..<pair[1]
+                return pair[0] ..< pair[1]
             }
             let url = root.appendingPathComponent(path)
             return try Clip(url: url, title: title ?? url.deletingPathExtension().lastPathComponent,
@@ -91,14 +101,14 @@ nonisolated struct Library: Decodable {
             if let name = try? value.decode(String.self) {
                 self = .list(name)
             } else {
-                self = .tracks(try value.decode([String].self))
+                self = try .tracks(value.decode([String].self))
             }
         }
     }
 
     struct Playlist: Decodable {
-        let pools: [String:Pool]?
-        let voices: [String:[String]]?
+        let pools: [String: Pool]?
+        let voices: [String: [String]]?
         let shuffle: String?
         let settings: BroadcastSettings.Overrides?
         let rules: ProgrammeRules?
@@ -109,14 +119,14 @@ nonisolated struct Library: Decodable {
     let title, timeZone: String
     let settings: BroadcastSettings.Overrides?
     let stations: [Definition]
-    let tracks: [String:Track]
-    let lists: [String:[String]]?
+    let tracks: [String: Track]
+    let lists: [String: [String]]?
 
     static func invalid(_ key: String) -> NSError {
         NSError(domain: "RPFRadio", code: 1, userInfo: [NSLocalizedDescriptionKey: "Ошибка rpf_radio.json · " + key])
     }
 
-    static func load(_ root: URL) async throws -> [String:Station] {
+    static func load(_ root: URL) async throws -> [String: Station] {
         let file = root.appendingPathComponent("rpf_radio.json")
         let data: Data
         if file.isFileURL {
@@ -137,7 +147,7 @@ nonisolated struct Library: Decodable {
                 return clip
             }
         }
-        var result: [String:Station] = [:]
+        var result: [String: Station] = [:]
         for definition in library.stations {
             let name = definition.name
             let playlist = definition.playlist
@@ -149,10 +159,12 @@ nonisolated struct Library: Decodable {
             station.settings = .standard.applying(library.settings).applying(playlist.settings)
             let settings = station.settings
             guard settings.announcementEvery > 0, settings.weatherSeconds >= 1, settings.badWeatherEvery > 0,
-                  [settings.introPercent, settings.outroPercent, settings.leadPercent].allSatisfy({ (0...100).contains($0) }),
-                  !settings.periods.isEmpty, settings.periods.values.allSatisfy({ (0...23).contains($0) }) else { throw invalid(name) }
+                  [settings.introPercent, settings.outroPercent, settings.leadPercent]
+                      .allSatisfy({ (0 ... 100).contains($0) }),
+                  !settings.periods.isEmpty,
+                  settings.periods.values.allSatisfy({ (0 ... 23).contains($0) }) else { throw invalid(name) }
             let modes = [playlist.graph != nil, playlist.rules != nil, playlist.shuffle != nil]
-            guard modes.filter({ $0 }).count == 1 else { throw invalid(name) }
+            guard modes.filter(\.self).count == 1 else { throw invalid(name) }
             if let graph = playlist.graph {
                 station.program = try graph.compile(clips: clips, lists: library.lists ?? [:])
             } else {
@@ -160,15 +172,16 @@ nonisolated struct Library: Decodable {
                 station.shuffle = playlist.shuffle ?? playlist.rules?.fallback ?? "music"
                 station.pools = try (playlist.pools ?? [:]).mapValues { pool in
                     switch pool {
-                    case .tracks(let ids): return try resolve(ids)
-                    case .list(let key):
+                    case let .tracks(ids): return try resolve(ids)
+                    case let .list(key):
                         guard let ids = library.lists?[key] else { throw invalid(key) }
                         return try resolve(ids)
                     }
                 }
                 station.voices = try (playlist.voices ?? [:]).mapValues(resolve)
-                for row in station.rules?.table.values.flatMap({ $0 }) ?? [] {
-                    guard station.pools[row.category]?.isEmpty == false else { throw invalid(name + " / " + row.category) }
+                for row in station.rules?.table.values.flatMap(\.self) ?? [] {
+                    guard station.pools[row.category]?.isEmpty == false
+                    else { throw invalid(name + " / " + row.category) }
                 }
                 guard station.pools[station.shuffle]?.isEmpty == false else { throw invalid(name) }
             }

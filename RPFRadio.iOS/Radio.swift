@@ -1,12 +1,12 @@
-import Foundation
 import CryptoKit
+import Foundation
 
 nonisolated enum BroadcastClock {
-    // TODO: После проверки эфира установите testDay = nil, чтобы вернуть текущую дату в Debug.
+    // Установите testDay = nil, чтобы вернуть текущую дату в Debug.
     #if DEBUG
-    static let testDay: DateComponents? = DateComponents(year: 2026, month: 12, day: 4)
+        static let testDay: DateComponents? = DateComponents(year: 2026, month: 12, day: 4)
     #else
-    static let testDay: DateComponents? = nil
+        static let testDay: DateComponents? = nil
     #endif
 
     static func now(_ instant: Date = Date(), timeZone: TimeZone = .current) -> Date {
@@ -28,8 +28,8 @@ nonisolated struct Clip: Sendable {
     let duration: Double
     let intro: Range<Double>?
     let alias: String
-    var relativePath: String? = nil
-    var outro: Range<Double>? = nil
+    var relativePath: String?
+    var outro: Range<Double>?
 
     var acceptsBed = false
     var sourceStart = 0.0
@@ -38,7 +38,7 @@ nonisolated struct Clip: Sendable {
     var guideName: String {
         let stem = url.deletingPathExtension().lastPathComponent
         let hash = stem.components(separatedBy: "__bank_")[0]
-        if hash.count == 8, hash.allSatisfy({ $0.isHexDigit }), let relativePath {
+        if hash.count == 8, hash.allSatisfy(\.isHexDigit), let relativePath {
             return relativePath
         }
         return url.lastPathComponent
@@ -70,9 +70,9 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
             let kind = try fields.decode(String.self)
             let category = try fields.decode(String.self)
             if kind == "runLength" {
-                self = .count(category, try fields.decode([Double].self))
+                self = try .count(category, fields.decode([Double].self))
             } else {
-                self = .curve(kind, category, try fields.decode([[Double]].self))
+                self = try .curve(kind, category, fields.decode([[Double]].self))
             }
         }
 
@@ -84,13 +84,14 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
                 let index = category == previous ? max(0, run - 1) : 0
                 return weights[min(index, weights.count - 1)]
             case let .curve(kind, category, points):
-                guard kind == "secondsSince" || kind == "hour", let first = points.first, first.count == 2 else { return 0 }
-                let x = kind == "hour" ? hour : time - (ended[category] ?? 0)
+                guard kind == "secondsSince" || kind == "hour", let first = points.first,
+                      first.count == 2 else { return 0 }
+                let position = kind == "hour" ? hour : time - (ended[category] ?? 0)
                 var left = first
                 for right in points.dropFirst() where right.count == 2 {
-                    if x < right[0] {
-                        guard x > left[0] else { return left[1] }
-                        return left[1] + (right[1] - left[1]) * (x - left[0]) / (right[0] - left[0])
+                    if position < right[0] {
+                        guard position > left[0] else { return left[1] }
+                        return left[1] + (right[1] - left[1]) * (position - left[0]) / (right[0] - left[0])
                     }
                     left = right
                 }
@@ -110,7 +111,9 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
             var sum = 0.0
             for row in table[key] ?? [] where pools[row.category]?.isEmpty == false {
                 if row.category == "advert", previous != "advert",
-                   let lastBreak = ended["advert"], time - lastBreak < adGap { continue }
+                   let lastBreak = ended["advert"], time - lastBreak < adGap {
+                    continue
+                }
                 let weight = row.factors.reduce(1.0) { product, factor in
                     product * max(0, factor.value(previous: previous, run: run, time: time, hour: hour, ended: ended))
                 }
@@ -191,7 +194,9 @@ nonisolated struct Slot: Sendable {
 
     var spokenParts: [(clip: Clip, offset: Double)] {
         var parts: [(Clip, Double)] = layers
-        if let voice, let start = clip.intro?.lowerBound { parts.append((voice, start)) }
+        if let voice, let start = clip.intro?.lowerBound {
+            parts.append((voice, start))
+        }
         if let closingVoice, let end = clip.outro?.upperBound {
             parts.append((closingVoice, end - closingVoice.duration))
         }
@@ -199,7 +204,9 @@ nonisolated struct Slot: Sendable {
     }
 
     var guideLabel: String {
-        if let context { return context.rawValue + " · " + clip.guideName }
+        if let context {
+            return context.rawValue + " · " + clip.guideName
+        }
         switch category {
         case .advert: return "Реклама · " + clip.guideName
         case .djBanter, .djBanterStory: return "Ведущий · " + clip.guideName
@@ -218,15 +225,15 @@ nonisolated struct RandomStream {
     }
 
     mutating func draw(_ count: Int) -> Int {
-        state &+= 0x9E3779B97F4A7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
-        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
-        return Int((z ^ (z >> 31)) % UInt64(count))
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var mixed = state
+        mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+        return Int((mixed ^ (mixed >> 31)) % UInt64(count))
     }
 }
 
-// Prefer the least recently aired eligible recording within this UTC day.
+/// Prefer the least recently aired eligible recording within this UTC day.
 nonisolated struct VoiceRotation {
     private var last: [URL: Int] = [:]
     private var count = 0
@@ -245,15 +252,21 @@ nonisolated struct VoiceRotation {
 }
 
 nonisolated enum StationContext {
-    static func announcements(at instant: Date, zone: TimeZone, settings: BroadcastSettings) -> [(context: Slot.Context, key: String)] {
+    static func announcements(at instant: Date, zone: TimeZone, settings: BroadcastSettings) -> [(
+        context: Slot.Context,
+        key: String,
+    )] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let hour = calendar.component(.hour, from: instant)
         let periods = settings.periods.sorted { ($0.value, $0.key) < ($1.value, $1.key) }
         let period = (periods.last { $0.value <= hour } ?? periods.last!).key
         let block = Int64(floor(instant.timeIntervalSince1970 / settings.weatherSeconds))
-        var weather = RandomStream(state: UInt64(bitPattern: block) ^ 0x57454154484552)
-        return [(.timeOfDay, "period:" + period), (.weather, weather.draw(settings.badWeatherEvery) == 0 ? "weather:bad" : "weather:good")]
+        var weather = RandomStream(state: UInt64(bitPattern: block) ^ 0x57_4541_5448_4552)
+        return [
+            (.timeOfDay, "period:" + period),
+            (.weather, weather.draw(settings.badWeatherEvery) == 0 ? "weather:bad" : "weather:good"),
+        ]
     }
 }
 
@@ -261,8 +274,10 @@ nonisolated extension Station {
     func schedule(name: String, day: Int) -> [Slot] {
         let seed = SHA256.hash(data: Data("\(name)|\(day)".utf8)).prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         var random = RandomStream(state: seed)
-        if let program { return program.schedule(day: day, zone: zone, random: &random) }
-        var dj = RandomStream(state: seed ^ 12345)
+        if let program {
+            return program.schedule(day: day, zone: zone, random: &random)
+        }
+        var introRandom = RandomStream(state: seed ^ 12345)
         var rotation = VoiceRotation()
         var presentation = RandomStream(state: seed ^ 0x424544)
         var lastContext = -settings.announcementGap
@@ -280,7 +295,7 @@ nonisolated extension Station {
                 let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
                 let seconds = (Int(time) + zone.secondsFromGMT(for: instant) + 86400) % 86400
                 let key = rules.choose(previous: previous, run: run, time: time, hour: Double(seconds / 1800) / 2,
-                                    ended: ended, pools: pools, adGap: settings.adGap, random: &random)
+                                       ended: ended, pools: pools, adGap: settings.adGap, random: &random)
                 category = Slot.Category(catalogKey: key)
             }
             let kind = category.catalogKey
@@ -292,26 +307,37 @@ nonisolated extension Station {
                 let choices = available.isEmpty ? pool : available
                 clip = choices[random.draw(choices.count)]
             } else {
-                if bags[kind]?.isEmpty != false { bags[kind] = pool }
+                if bags[kind]?.isEmpty != false {
+                    bags[kind] = pool
+                }
                 var index = random.draw(bags[kind]!.count)
-                if bags[kind]!.count > 1 && bags[kind]![index].url == result.last?.clip.url {
+                if bags[kind]!.count > 1, bags[kind]![index].url == result.last?.clip.url {
                     index = (index + 1) % bags[kind]!.count
                 }
                 clip = bags[kind]!.remove(at: index)
             }
             var voice: Clip?
-            if settings.overlayCategories.contains(kind), let window = clip.intro, dj.chance(settings.introPercent) {
+            if settings.overlayCategories.contains(kind), let window = clip.intro,
+               introRandom.chance(settings.introPercent) {
                 let limit = min(clip.duration, 86400 - time)
                 for key in ["intro:" + clip.alias, "intro"] {
                     let options = (voices[key] ?? []).filter { window.lowerBound + $0.duration <= limit }
-                    voice = rotation.pick(options, preferredLength: window.upperBound - window.lowerBound, random: &dj)
-                    if voice != nil { break }
+                    voice = rotation.pick(
+                        options,
+                        preferredLength: window.upperBound - window.lowerBound,
+                        random: &introRandom,
+                    )
+                    if voice != nil {
+                        break
+                    }
                 }
             }
             var context: Slot.Context?
-            if settings.announcementCategories.contains(kind), time - lastContext >= settings.announcementGap, presentation.draw(settings.announcementEvery) == 0 {
+            if settings.announcementCategories.contains(kind), time - lastContext >= settings.announcementGap,
+               presentation.draw(settings.announcementEvery) == 0 {
                 let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
-                let announcements = StationContext.announcements(at: instant, zone: zone, settings: settings).filter { voices[$0.key]?.isEmpty == false }
+                let announcements = StationContext.announcements(at: instant, zone: zone, settings: settings)
+                    .filter { voices[$0.key]?.isEmpty == false }
                 if !announcements.isEmpty {
                     let (topic, key) = announcements[presentation.draw(announcements.count)]
                     let options = voices[key, default: []].filter { time + $0.duration <= 86400 }
@@ -334,14 +360,23 @@ nonisolated extension Station {
             ended[kind] = time
         }
         var closing = RandomStream(state: seed ^ 67890)
-        for index in result.indices {
-            let slot = result[index]
-            guard settings.overlayCategories.contains(slot.category.catalogKey), let window = slot.clip.outro else { continue }
-            let next = index + 1 < result.count ? result[index + 1].category : nil
+        addClosingVoices(to: &result, rotation: &rotation, random: &closing)
+        return result
+    }
+
+    private func addClosingVoices(to slots: inout [Slot], rotation: inout VoiceRotation, random: inout RandomStream) {
+        for index in slots.indices {
+            let slot = slots[index]
+            guard settings.overlayCategories.contains(slot.category.catalogKey),
+                  let window = slot.clip.outro else { continue }
+            let next = index + 1 < slots.count ? slots[index + 1].category : nil
             let lead = next.map { "before:" + $0.catalogKey } ?? ""
             let specific = voices["outro:" + slot.clip.alias, default: []]
             let ordinary = specific + voices["outro", default: []]
-            let groups = lead.isEmpty ? [(ordinary, settings.outroPercent)] : [(voices[lead, default: []], settings.leadPercent), (ordinary, settings.outroPercent)]
+            let groups = lead.isEmpty ? [(ordinary, settings.outroPercent)] : [
+                (voices[lead, default: []], settings.leadPercent),
+                (ordinary, settings.outroPercent),
+            ]
             for (pool, chance) in groups {
                 let candidates = pool.filter { voice in
                     let start = window.upperBound - voice.duration
@@ -349,13 +384,12 @@ nonisolated extension Station {
                     return start >= max(window.lowerBound, introEnd) && slot.start + window.upperBound <= 86400
                 }
                 guard !candidates.isEmpty else { continue }
-                if closing.draw(100) < chance {
-                    result[index].closingVoice = rotation.pick(candidates, random: &closing)
+                if random.draw(100) < chance {
+                    slots[index].closingVoice = rotation.pick(candidates, random: &random)
                 }
                 break
             }
         }
-        return result
     }
 }
 
@@ -404,7 +438,7 @@ nonisolated struct GuideEntry: Identifiable {
         let first = Int(floor(interval.start.timeIntervalSince1970 / 86400))
         let last = Int(ceil(interval.end.timeIntervalSince1970 / 86400))
         var rows: [GuideEntry] = []
-        for day in first..<last {
+        for day in first ..< last {
             let midnight = Date(timeIntervalSince1970: Double(day) * 86400)
             for slot in schedule(day) {
                 let start = midnight.addingTimeInterval(slot.start)
@@ -417,11 +451,15 @@ nonisolated struct GuideEntry: Identifiable {
                     var suffix = ""
                     if part.clip.url == slot.voice?.url, let marker = slot.clip.intro?.upperBound {
                         let over = part.offset + part.clip.duration - marker
-                        if over > 0 { suffix = " (+" + String(Int(ceil(over))) + " с за меткой)" }
+                        if over > 0 {
+                            suffix = " (+" + String(Int(ceil(over))) + " с за меткой)"
+                        }
                     }
                     return "\(time)  DJ · \(part.clip.guideName)" + suffix
                 }
-                if let bed = slot.bed { lines.append(clock.string(from: start) + "  Подложка · " + bed.guideName) }
+                if let bed = slot.bed {
+                    lines.append(clock.string(from: start) + "  Подложка · " + bed.guideName)
+                }
                 let overlay = lines.isEmpty ? nil : lines.joined(separator: "\n    ")
                 rows.append(GuideEntry(id: start, main: prefix + clock.string(from: start) + "  " + slot.guideLabel,
                                        overlay: overlay))

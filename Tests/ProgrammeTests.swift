@@ -1,6 +1,6 @@
 import Foundation
-import XCTest
 @testable import RadioSchedule
+import XCTest
 
 final class ProgrammeTests: XCTestCase {
     private func song(_ name: String, seconds: Double = 200) -> Clip {
@@ -10,43 +10,160 @@ final class ProgrammeTests: XCTestCase {
     private func station(_ json: String) throws -> Station {
         var station = Station()
         station.rules = try JSONDecoder().decode(ProgrammeRules.self, from: Data(json.utf8))
-        station.pools = ["music": ["A", "B", "C", "D"].map { song($0) },
-                         "advert": [song("Sponsor", seconds: 15)]]
+        station.pools = [
+            "music": ["A", "B", "C", "D"].map { song($0) },
+            "advert": [song("Sponsor", seconds: 15)],
+        ]
         return station
     }
 
     func testRulesCanForbidAdsEvenWhenFilesExist() throws {
-        let radio = try station(#"{"table":{"first":[{"to":"music","weights":[1]}],"music":[{"to":"music","weights":[1]}]},"history":{"music":2}}"#)
+        let radio =
+            try station(
+                #"""
+                {
+                  "table": {
+                    "first": [
+                      {
+                        "to": "music",
+                        "weights": [
+                          1
+                        ]
+                      }
+                    ],
+                    "music": [
+                      {
+                        "to": "music",
+                        "weights": [
+                          1
+                        ]
+                      }
+                    ]
+                  },
+                  "history": {
+                    "music": 2
+                  }
+                }
+                """#,
+            )
         let slots = radio.schedule(name: "No ads", day: 20791)
         XCTAssertTrue(slots.count > 3)
-        for i in 2..<slots.count {
-            XCTAssertEqual(Set(slots[(i-2)...i].map(\.clip.title)).count, 3)
+        for index in 2 ..< slots.count {
+            XCTAssertEqual(Set(slots[(index - 2) ... index].map(\.clip.title)).count, 3)
         }
         XCTAssertTrue(slots.allSatisfy { $0.category == .music })
     }
 
     func testOneSponsorAndThreeSpotBreak() throws {
-        let radio = try station(#"{"table":{"first":[{"to":"music","weights":[1]}],"music":[{"to":"advert","weights":[1]}],"advert":[{"to":"advert","weights":[["runLength","advert",[1,1,0]]]},{"to":"music","weights":[["runLength","advert",[0,0,1]]]}]},"history":{}}"#)
+        let radio =
+            try station(
+                #"""
+                {
+                  "table": {
+                    "first": [
+                      {
+                        "to": "music",
+                        "weights": [
+                          1
+                        ]
+                      }
+                    ],
+                    "music": [
+                      {
+                        "to": "advert",
+                        "weights": [
+                          1
+                        ]
+                      }
+                    ],
+                    "advert": [
+                      {
+                        "to": "advert",
+                        "weights": [
+                          [
+                            "runLength",
+                            "advert",
+                            [
+                              1,
+                              1,
+                              0
+                            ]
+                          ]
+                        ]
+                      },
+                      {
+                        "to": "music",
+                        "weights": [
+                          [
+                            "runLength",
+                            "advert",
+                            [
+                              0,
+                              0,
+                              1
+                            ]
+                          ]
+                        ]
+                      }
+                    ]
+                  },
+                  "history": {}
+                }
+                """#,
+            )
         let slots = radio.schedule(name: "Sponsored", day: 20791)
         XCTAssertEqual(slots.prefix(5).map(\.category), [.music, .advert, .advert, .advert, .music])
         XCTAssertEqual(Set(slots.filter { $0.category == .advert }.map(\.clip.title)), ["Sponsor"])
     }
 
     func testNewsLeadUsesOutroWindowAndLeavesNextStartIntact() throws {
-        var radio = try station(#"{"table":{"first":[{"to":"music","weights":[1]}],"music":[{"to":"news","weights":[1]}],"news":[{"to":"music","weights":[1]}]},"history":{}}"#)
+        var radio =
+            try station(
+                #"""
+                {
+                  "table": {
+                    "first": [
+                      {
+                        "to": "music",
+                        "weights": [
+                          1
+                        ]
+                      }
+                    ],
+                    "music": [
+                      {
+                        "to": "news",
+                        "weights": [
+                          1
+                        ]
+                      }
+                    ],
+                    "news": [
+                      {
+                        "to": "music",
+                        "weights": [
+                          1
+                        ]
+                      }
+                    ]
+                  },
+                  "history": {}
+                }
+                """#,
+            )
         var songClip = song("Song")
-        songClip.outro = 180..<195
+        songClip.outro = 180 ..< 195
         radio.pools["music"] = [songClip]
         radio.pools["news"] = [song("News")]
         radio.voices["before:news"] = [song("Lead", seconds: 5), song("Too long", seconds: 16)]
         let slots = radio.schedule(name: "FM", day: 20791)
         let indices = slots.indices.filter { slots[$0].closingVoice != nil }
         XCTAssertFalse(indices.isEmpty)
-        for i in indices {
-            XCTAssertEqual(slots[i].spokenParts.last?.offset, 190)
-            XCTAssertEqual(slots[i].closingVoice?.title, "Lead")
-            XCTAssertEqual(slots[i+1].category, .news)
-            XCTAssertEqual(slots[i+1].start, slots[i].start + 200)
+        for index in indices {
+            XCTAssertEqual(slots[index].spokenParts.last?.offset, 190)
+            XCTAssertEqual(slots[index].closingVoice?.title, "Lead")
+            XCTAssertEqual(slots[index + 1].category, .news)
+            XCTAssertEqual(slots[index + 1].start, slots[index].start + 200)
         }
     }
 
@@ -56,7 +173,10 @@ final class ProgrammeTests: XCTestCase {
         }
         let stations = try await Library.load(URL(fileURLWithPath: path))
         XCTAssertFalse(stations.isEmpty)
-        print("| Станция | Песен | Роликов | Роликов в блоке¹ | Время рекламы, % | Новостей | Речевых вставок² | Outro и подводки |")
+        print(
+            "| Станция | Песен | Роликов | Роликов в блоке¹ | Время рекламы, % | Новостей |" +
+                " Речевых вставок² | Outro и подводки |",
+        )
         print("|---|---:|---:|---|---:|---:|---:|---:|")
         for name in stations.keys.sorted() {
             let station = try XCTUnwrap(stations[name])
@@ -64,20 +184,29 @@ final class ProgrammeTests: XCTestCase {
             var blocks: [Int] = []
             var run = 0
             for slot in slots {
-                XCTAssertTrue(slot.context != nil || station.pools[slot.category.catalogKey]?.contains(where: { $0.url == slot.clip.url }) == true)
-                if slot.category == .advert { run += 1 }
-                else if run > 0 { blocks.append(run); run = 0 }
+                XCTAssertTrue(slot.context != nil || station.pools[slot.category.catalogKey]?
+                    .contains(where: { $0.url == slot.clip.url }) == true)
+                if slot.category == .advert {
+                    run += 1
+                } else if run > 0 {
+                    blocks.append(run); run = 0
+                }
             }
             let last = try XCTUnwrap(slots.last)
             XCTAssertGreaterThanOrEqual(last.start + last.clip.duration, 86400)
             let sizes = Set(blocks).sorted().map(String.init).joined(separator: ", ")
             let music = slots.filter { $0.category.catalogKey.hasPrefix("music") }.count
-            let speech = slots.filter { ["dj_banter","talk","show","segment"].contains(where: $0.category.catalogKey.hasPrefix) }.count
+            let speech = slots
+                .filter { ["dj_banter", "talk", "show", "segment"].contains(where: $0.category.catalogKey.hasPrefix) }
+                .count
             let ads = slots.filter { $0.category == .advert }
             let adTime = ads.reduce(0.0) { $0 + min($1.clip.duration, 86400 - $1.start) }
             let percent = String(format: "%.1f", adTime / 864)
             let outros = slots.filter { $0.closingVoice != nil }.count
-            print("| \(name) | \(music) | \(slots.filter { $0.category == .advert }.count) | \(sizes) | \(percent) | \(slots.filter { $0.category == .news }.count) | \(speech) | \(outros) |")
+            let newsCount = slots.filter { $0.category == .news }.count
+            print(
+                "| \(name) | \(music) | \(ads.count) | \(sizes) | \(percent) | \(newsCount) | \(speech) | \(outros) |",
+            )
         }
     }
 }

@@ -1,0 +1,4 @@
+--swift-version 6.2
+--max-width 120
+--allman false
+--disable wrapMultilineStatementBraces

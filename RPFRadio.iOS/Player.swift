@@ -1,12 +1,15 @@
-import SwiftUI
 import AVFoundation
 import Observation
+import SwiftUI
 
 @Observable final class Player {
     var stations: [String: Station] = [:]
     var selected = ""
-    var stationName: String { stations[selected]?.name ?? "Выберите станцию" }
-    private var sources: [URL: [String:Station]] = [:]
+    var stationName: String {
+        stations[selected]?.name ?? "Выберите станцию"
+    }
+
+    private var sources: [URL: [String: Station]] = [:]
     private var loadID = UUID()
     var message = ""
     var active = false
@@ -27,11 +30,14 @@ import Observation
             roots = [remote]
         } else {
             let folders = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
-                                                                         options: .skipsHiddenFiles)) ?? []
-            roots = folders.filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent("rpf_radio.json").path) }
+                                                                        options: .skipsHiddenFiles)) ?? []
+            roots = folders
+                .filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent("rpf_radio.json").path) }
         }
         var loaded = sources
-        if remote == nil { loaded = loaded.filter { !$0.key.isFileURL } }
+        if remote == nil {
+            loaded = loaded.filter { !$0.key.isFileURL }
+        }
         var failures: [String] = []
         for root in roots {
             do {
@@ -50,9 +56,12 @@ import Observation
             }
         }
         cache.removeAll()
-        if stations[selected] == nil { selected = stations.keys.sorted().first ?? "" }
+        if stations[selected] == nil {
+            selected = stations.keys.sorted().first ?? ""
+        }
         live = nil
-        message = failures.first ?? (stations.isEmpty ? "Добавьте библиотеку с rpf_radio.json" : "Станций: \(stations.count)")
+        message = failures
+            .first ?? (stations.isEmpty ? "Добавьте библиотеку с rpf_radio.json" : "Станций: \(stations.count)")
     }
 
     func stop() {
@@ -66,13 +75,13 @@ import Observation
     func play() {
         stop()
         #if DEBUG
-        if live == nil, stations[selected] != nil {
-            let now = BroadcastClock.now()
-            print(GuideEntry.heading(station: stationName, date: now))
-            for entry in GuideEntry.entries(for: now, schedule: schedule(day:)) {
-                print(entry.text)
+            if live == nil, stations[selected] != nil {
+                let now = BroadcastClock.now()
+                print(GuideEntry.heading(station: stationName, date: now))
+                for entry in GuideEntry.entries(for: now, schedule: schedule(day:)) {
+                    print(entry.text)
+                }
             }
-        }
         #endif
         active = true
         message = "Настройка…"
@@ -95,13 +104,15 @@ import Observation
                         }
                         previousTime = now
                     }
-                    if let error = queue.currentItem?.error ?? queue.error { throw error }
-                    if live == nil && queue.items().count < 2 {
-                        let position: BroadcastCursor
-                        if let nextSlot, queue.currentItem != nil {
-                            position = nextSlot
+                    if let error = queue.currentItem?.error ?? queue.error {
+                        throw error
+                    }
+                    if live == nil, queue.items().count < 2 {
+                        let position: BroadcastCursor = if let nextSlot, queue.currentItem != nil {
+                            nextSlot
                         } else {
-                            position = try BroadcastCursor.tune(at: BroadcastClock.now().timeIntervalSince1970) { schedule(day: $0) }
+                            try BroadcastCursor
+                                .tune(at: BroadcastClock.now().timeIntervalSince1970) { schedule(day: $0) }
                         }
                         let slots = schedule(day: position.day)
                         guard slots.indices.contains(position.index) else { throw CocoaError(.fileReadCorruptFile) }
@@ -111,7 +122,9 @@ import Observation
                         let item = try await compose(slot, duration: duration)
                         try Task.checkCancellation()
                         let tuning = queue.currentItem == nil
-                        if tuning && BroadcastClock.now().timeIntervalSince1970 >= start + duration { continue }
+                        if tuning, BroadcastClock.now().timeIntervalSince1970 >= start + duration {
+                            continue
+                        }
                         nextSlot = position.next(in: slots)
                         titles[ObjectIdentifier(item)] = slot.clip.title
                         queue.insert(item, after: nil)
@@ -127,7 +140,9 @@ import Observation
                         titles = titles.filter { ids.contains($0.key) }
                         message = queue.timeControlStatus == .waitingToPlayAtSpecifiedRate ? "Буферизация…" :
                             titles[ObjectIdentifier(current)] ?? live?.host ?? ""
-                    } else if live != nil { throw URLError(.networkConnectionLost) }
+                    } else if live != nil {
+                        throw URLError(.networkConnectionLost)
+                    }
                     try await Task.sleep(for: .milliseconds(350))
                 }
             } catch {
@@ -140,7 +155,9 @@ import Observation
 
     func schedule(day: Int) -> [Slot] {
         let key = "\(day)/\(selected)"
-        if let slots = cache[key] { return slots }
+        if let slots = cache[key] {
+            return slots
+        }
         let slots = stations[selected]?.schedule(name: stationName, day: day) ?? []
         cache[key] = slots
         return slots
@@ -155,7 +172,10 @@ import Observation
         func add(_ clip: Clip, at start: Double, limit: Double) async throws -> AVMutableCompositionTrack {
             let asset = AVURLAsset(url: clip.url)
             guard let source = try await asset.loadTracks(withMediaType: .audio).first,
-                  let output = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+                  let output = composition.addMutableTrack(
+                      withMediaType: .audio,
+                      preferredTrackID: kCMPersistentTrackID_Invalid,
+                  )
             else { throw CocoaError(.fileReadCorruptFile) }
             let range = try await source.load(.timeRange)
             let offset = time(clip.sourceStart)
@@ -171,12 +191,12 @@ import Observation
             let start = part.offset
             let voice = part.clip
             guard start + voice.duration <= duration,
-                  (try? await add(voice, at: start, limit: voice.duration)) != nil else { continue }
+                  await (try? add(voice, at: start, limit: voice.duration)) != nil else { continue }
             let end = start + voice.duration
             gain.setVolumeRamp(fromStartVolume: 1, toEndVolume: 0.25,
-                               timeRange: CMTimeRange(start: time(max(0,start-0.35)), end: time(start)))
+                               timeRange: CMTimeRange(start: time(max(0, start - 0.35)), end: time(start)))
             gain.setVolumeRamp(fromStartVolume: 0.25, toEndVolume: 1,
-                               timeRange: CMTimeRange(start: time(end), end: time(min(duration,end+0.35))))
+                               timeRange: CMTimeRange(start: time(end), end: time(min(duration, end + 0.35))))
             mix.inputParameters = [gain]
         }
         if let bed = slot.bed {

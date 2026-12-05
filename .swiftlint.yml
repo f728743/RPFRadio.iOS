@@ -1,0 +1,24 @@
+included:
+  - RPFRadio.iOS
+  - Tests
+  - Package.swift
+
+nesting:
+  ignore_coding_keys: true
+
+trailing_comma:
+  mandatory_comma: true
+
+cyclomatic_complexity:
+  warning: 16
+
+function_body_length:
+  warning: 90
+  error: 120
+
+file_length:
+  warning: 500
+
+function_parameter_count:
+  warning: 8
+  error: 10

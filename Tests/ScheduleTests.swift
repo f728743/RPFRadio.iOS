@@ -1,9 +1,9 @@
 import Foundation
-import XCTest
 @testable import RadioSchedule
+import XCTest
 
 final class ScheduleTests: XCTestCase {
-    private let day = 20_791 // Контрольный эфир 04.12.2026 UTC.
+    private let day = 20791 // Контрольный эфир 04.12.2026 UTC.
 
     private func clip(_ name: String, _ duration: Double = 190.5335, intro: Range<Double>? = nil) -> Clip {
         Clip(url: URL(fileURLWithPath: "/radio/\(name).m4a"), title: name,
@@ -11,7 +11,7 @@ final class ScheduleTests: XCTestCase {
     }
 
     private var station: Station {
-        Station(pools: ["music": ["A", "B", "C", "D"].map { clip($0, intro: 5..<10) }],
+        Station(pools: ["music": ["A", "B", "C", "D"].map { clip($0, intro: 5 ..< 10) }],
                 voices: ["intro": [clip("voice", 4)]])
     }
 
@@ -31,15 +31,15 @@ final class ScheduleTests: XCTestCase {
     func testFullDayWithoutGapsOrImmediateRepeats() throws {
         let slots = station.schedule(name: "FM", day: day)
         XCTAssertEqual(slots.first?.start, 0)
-        for (a, b) in zip(slots, slots.dropFirst()) {
-            XCTAssertEqual(b.start, a.start + a.clip.duration, accuracy: 0.000001)
-            XCTAssertNotEqual(a.clip.url, b.clip.url)
+        for (current, next) in zip(slots, slots.dropFirst()) {
+            XCTAssertEqual(next.start, current.start + current.clip.duration, accuracy: 0.000001)
+            XCTAssertNotEqual(current.clip.url, next.clip.url)
         }
         let last = try XCTUnwrap(slots.last)
         XCTAssertLessThan(last.start, 86400)
         XCTAssertGreaterThanOrEqual(last.start + last.clip.duration, 86400)
-        for i in stride(from: 0, through: slots.count - 4, by: 4) {
-            XCTAssertEqual(Set(slots[i..<(i + 4)].map(\.clip.title)), ["A", "B", "C", "D"])
+        for index in stride(from: 0, through: slots.count - 4, by: 4) {
+            XCTAssertEqual(Set(slots[index ..< (index + 4)].map(\.clip.title)), ["A", "B", "C", "D"])
         }
     }
 
@@ -113,8 +113,11 @@ final class ScheduleTests: XCTestCase {
     }
 
     func testGuideUsesRelativePathsOnlyForExtractorHashes() {
-        for file in ["1901.m4a", "walk_softly.m4a", "02Ab45ef.m4a", "12345678.m4a",
-                     "02ab45ef__bank_00000001830042e0_stream_00186.m4a"] {
+        let files = [
+            "1901.m4a", "walk_softly.m4a", "02Ab45ef.m4a", "12345678.m4a",
+            "02ab45ef__bank_00000001830042e0_stream_00186.m4a",
+        ]
+        for file in files {
             let path = "core.radiostation.back_country_radio/djspeech/" + file
             let url = URL(fileURLWithPath: "/simulation/library").appendingPathComponent(path)
             let audio = Clip(url: url, title: "Display title", duration: 4, intro: nil, alias: "", relativePath: path)
@@ -147,12 +150,34 @@ final class ScheduleTests: XCTestCase {
 
     func testGuideLabelsBreaksByCategoryRegardlessOfFilename() throws {
         var radio = station
-        let rules = #"{"table":{"first":[{"to":"news","weights":[1]}],"news":[{"to":"advert","weights":[1]}]},"history":{}}"#
+        let rules = #"""
+        {
+          "table": {
+            "first": [
+              {
+                "to": "news",
+                "weights": [
+                  1
+                ]
+              }
+            ],
+            "news": [
+              {
+                "to": "advert",
+                "weights": [
+                  1
+                ]
+              }
+            ]
+          },
+          "history": {}
+        }
+        """#
         radio.rules = try JSONDecoder().decode(ProgrammeRules.self, from: Data(rules.utf8))
         radio.pools["news"] = [clip("bulletin", 30)]
         radio.pools["advert"] = [clip("spot", 20)]
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
         let rows = GuideEntry.entries(for: Date(timeIntervalSince1970: 0), calendar: calendar) {
             radio.schedule(name: "FM", day: $0)
         }
@@ -160,13 +185,15 @@ final class ScheduleTests: XCTestCase {
         XCTAssertTrue(rows.contains { $0.main.hasSuffix("  Реклама · spot.m4a") })
     }
 
-    func testPrintedGuideUsesLocalTimeAndIndentsOnlyAudibleOverlays() {
+    func testPrintedGuideUsesLocalTimeAndIndentsOnlyAudibleOverlays() throws {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 10800)!
-        let song = clip("1901", 190, intro: 5..<10)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 10800))
+        let song = clip("1901", 190, intro: 5 ..< 10)
         let voice = clip("intro", 4)
         let rows = GuideEntry.entries(for: Date(timeIntervalSince1970: 0), calendar: calendar) { day in
-            if day == -1 { return [Slot(start: 86394, clip: song, voice: voice)] }
+            if day == -1 {
+                return [Slot(start: 86394, clip: song, voice: voice)]
+            }
             return [Slot(start: 0, clip: song, voice: voice)]
         }
         XCTAssertEqual(rows.map(\.text), ["02:59:54  1901.m4a", "03:00:00  1901.m4a\n    03:00:05  DJ · intro.m4a"])

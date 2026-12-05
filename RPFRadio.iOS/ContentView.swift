@@ -16,10 +16,17 @@ struct ContentView: View {
                         Text(radio.live?.host ?? radio.stationName).font(.title.bold())
                         Text(radio.message).foregroundStyle(.secondary)
                         Button {
-                            if radio.active { radio.stop() } else { radio.play() }
+                            if radio.active {
+                                radio.stop()
+                            } else {
+                                radio.play()
+                            }
                         } label: {
-                            Label(radio.active ? "Пауза" : "Слушать", systemImage: radio.active ? "pause.fill" : "play.fill")
-                                .frame(maxWidth: .infinity).padding(.vertical, 6)
+                            Label(
+                                radio.active ? "Пауза" : "Слушать",
+                                systemImage: radio.active ? "pause.fill" : "play.fill",
+                            )
+                            .frame(maxWidth: .infinity).padding(.vertical, 6)
                         }
                         .buttonStyle(.borderedProminent).tint(.orange)
                         .disabled(radio.live == nil && radio.stations[radio.selected] == nil)
@@ -33,7 +40,8 @@ struct ContentView: View {
                 ForEach(Set(radio.stations.values.map(\.collection)).sorted(), id: \.self) { collection in
                     Section(collection) {
                         let keys = radio.stations.keys.filter { radio.stations[$0]?.collection == collection }
-                        ForEach(keys.sorted { radio.stations[$0]!.name < radio.stations[$1]!.name }, id: \.self) { name in
+                        ForEach(keys.sorted { radio.stations[$0]!.name < radio.stations[$1]!.name },
+                                id: \.self) { name in
                             Button {
                                 radio.live = nil
                                 radio.selected = name
@@ -42,7 +50,7 @@ struct ContentView: View {
                                 HStack {
                                     Text(radio.stations[name]?.name ?? "").foregroundStyle(.primary)
                                     Spacer()
-                                    if radio.live == nil && radio.selected == name {
+                                    if radio.live == nil, radio.selected == name {
                                         Image(systemName: "waveform").foregroundStyle(.orange)
                                     }
                                 }
@@ -53,7 +61,7 @@ struct ContentView: View {
             }
             .navigationTitle("RPF Radio")
             .toolbar {
-                if radio.live == nil && radio.stations[radio.selected] != nil {
+                if radio.live == nil, radio.stations[radio.selected] != nil {
                     NavigationLink("Эфир") { GuideView(radio: radio) }
                 }
                 Button("Источники", systemImage: "plus") { showSource = true }
@@ -129,7 +137,9 @@ private struct GuideView: View {
                     let now = BroadcastClock.now()
                     let target = Calendar.current.isDate(date, inSameDayAs: now)
                         ? rows.last(where: { $0.id <= now }) : rows.first
-                    if let target { proxy.scrollTo(target.id, anchor: .top) }
+                    if let target {
+                        proxy.scrollTo(target.id, anchor: .top)
+                    }
                 }
             }
         }

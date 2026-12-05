@@ -1,9 +1,9 @@
 import Foundation
-import XCTest
 @testable import RadioSchedule
+import XCTest
 
 final class CoverageTests: XCTestCase {
-    let firstDay = 20_791 // 4 декабря 2026 UTC — начало контрольного периода.
+    let firstDay = 20791 // 4 декабря 2026 UTC — начало контрольного периода.
 
     func testRotationPrefersFitThenUsesEveryEligibleVoice() {
         let options = [5.0, 3.0, 11.0].map {
@@ -11,7 +11,7 @@ final class CoverageTests: XCTestCase {
         }
         var rotation = VoiceRotation()
         var rng = RandomStream(state: 1)
-        let picks = (0..<6).compactMap { _ in rotation.pick(options, preferredLength: 5, random: &rng)?.duration }
+        let picks = (0 ..< 6).compactMap { _ in rotation.pick(options, preferredLength: 5, random: &rng)?.duration }
         XCTAssertEqual(Set(picks.prefix(3)), [5, 3, 11])
         XCTAssertEqual(Set(picks.suffix(3)), [5, 3, 11])
         XCTAssertEqual(picks[2], 11)
@@ -25,10 +25,10 @@ final class CoverageTests: XCTestCase {
         let station = try XCTUnwrap(stations[name])
         var seen = Set<String>()
         var firstDaySeen = Set<String>()
-        for day in firstDay..<firstDay + 30 {
+        for day in firstDay ..< firstDay + 30 {
             let slots = station.schedule(name: name, day: day)
             for slot in slots {
-                let clips = [slot.clip, slot.voice, slot.closingVoice, slot.bed].compactMap { $0 }
+                let clips = [slot.clip, slot.voice, slot.closingVoice, slot.bed].compactMap(\.self)
                 seen.formUnion(clips.compactMap(\.relativePath))
                 var end = 0.0
                 for part in slot.spokenParts {
@@ -36,17 +36,28 @@ final class CoverageTests: XCTestCase {
                     end = part.offset + part.clip.duration
                     XCTAssertLessThanOrEqual(end, min(slot.clip.duration, 86400 - slot.start) + 0.000001)
                 }
-                if slot.bed != nil { XCTAssertTrue(slot.clip.acceptsBed) }
+                if slot.bed != nil {
+                    XCTAssertTrue(slot.clip.acceptsBed)
+                }
                 if let context = slot.context {
-                    let announcements = StationContext.announcements(at: Date(timeIntervalSince1970: Double(day)*86400 + slot.start), zone: station.zone, settings: station.settings)
-                    XCTAssertTrue(announcements.contains { $0.context == context && station.voices[$0.key]?.contains(where: { $0.url == slot.clip.url }) == true })
+                    let announcements = StationContext.announcements(
+                        at: Date(timeIntervalSince1970: Double(day) * 86400 + slot.start),
+                        zone: station.zone,
+                        settings: station.settings,
+                    )
+                    XCTAssertTrue(announcements
+                        .contains {
+                            $0.context == context && station.voices[$0.key]?
+                                .contains(where: { $0.url == slot.clip.url }) == true
+                        })
                 }
             }
             if day == firstDay {
                 firstDaySeen = seen
                 var utc = Calendar(identifier: .gregorian)
-                utc.timeZone = TimeZone(secondsFromGMT: 0)!
-                let guide = GuideEntry.entries(for: Date(timeIntervalSince1970: Double(day)*86400), calendar: utc) { _ in slots }
+                utc.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+                let guide = GuideEntry
+                    .entries(for: Date(timeIntervalSince1970: Double(day) * 86400), calendar: utc) { _ in slots }
                 print(guide.prefix(12).map(\.text).joined(separator: "\n"))
             }
         }
@@ -61,9 +72,13 @@ final class CoverageTests: XCTestCase {
         }
         XCTAssertEqual(groups.values.reduce(into: Set<String>()) { $0.formUnion($1) }.count, 233)
         for key in groups.keys.sorted() {
-            let files = groups[key]!
-            print("COVERAGE | \(key) | \(files.count) | \(files.intersection(firstDaySeen).count) | \(files.intersection(seen).count) |")
-            for missing in files.subtracting(seen).sorted() { print("MISSING \(key) \(missing)") }
+            let files = try XCTUnwrap(groups[key])
+            let dayCount = files.intersection(firstDaySeen).count
+            let monthCount = files.intersection(seen).count
+            print("COVERAGE | \(key) | \(files.count) | \(dayCount) | \(monthCount) |")
+            for missing in files.subtracting(seen).sorted() {
+                print("MISSING \(key) \(missing)")
+            }
         }
         XCTAssertFalse(groups.isEmpty)
         for key in groups.keys {
