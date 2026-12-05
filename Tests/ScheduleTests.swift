@@ -128,6 +128,52 @@ final class ScheduleTests: XCTestCase {
         }
     }
 
+    func testGuideUsesRelativePathsOnlyForExtractorHashes() {
+        for file in ["1901.m4a", "walk_softly.m4a", "02Ab45ef.m4a", "12345678.m4a",
+                     "02ab45ef__bank_00000001830042e0_stream_00186.m4a"] {
+            let path = "core.radiostation.back_country_radio/djspeech/" + file
+            let url = URL(fileURLWithPath: "/simulation/library").appendingPathComponent(path)
+            let audio = Clip(url: url, title: "Display title", duration: 4, intro: nil, alias: "", relativePath: path)
+            let expected = ["1901.m4a", "walk_softly.m4a"].contains(file) ? file : path
+            XCTAssertEqual(audio.guideName, expected)
+        }
+    }
+
+    func testBroadcastClockPreservesLocalTimeAcrossMidnight() throws {
+        let zone = try XCTUnwrap(TimeZone(secondsFromGMT: 10800))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        for hour in [0, 23] {
+            let input = try XCTUnwrap(calendar.date(from: DateComponents(year: 2027, month: 1, day: 2,
+                                                                         hour: hour, minute: 14, second: 35)))
+            let result = BroadcastClock.now(input, timeZone: zone)
+            if let fixed = BroadcastClock.testDay {
+                let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: result)
+                XCTAssertEqual(parts.year, fixed.year)
+                XCTAssertEqual(parts.month, fixed.month)
+                XCTAssertEqual(parts.day, fixed.day)
+                XCTAssertEqual(parts.hour, hour)
+                XCTAssertEqual(parts.minute, 14)
+                XCTAssertEqual(parts.second, 35)
+            } else {
+                XCTAssertEqual(result, input)
+            }
+        }
+    }
+
+    func testGuideLabelsBreaksByCategoryRegardlessOfFilename() {
+        var radio = station
+        radio.pools["news"] = [clip("bulletin", 30)]
+        radio.pools["advert"] = [clip("spot", 20)]
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let rows = GuideEntry.entries(for: Date(timeIntervalSince1970: 0), calendar: calendar) {
+            radio.schedule(name: "FM", day: $0)
+        }
+        XCTAssertTrue(rows.contains { $0.main.hasSuffix("  Новости · bulletin.m4a") })
+        XCTAssertTrue(rows.contains { $0.main.hasSuffix("  Реклама · spot.m4a") })
+    }
+
     func testPrintedGuideUsesLocalTimeAndIndentsOnlyAudibleOverlays() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 10800)!
@@ -137,6 +183,6 @@ final class ScheduleTests: XCTestCase {
             if day == -1 { return [Slot(start: 86394, clip: song, voice: voice)] }
             return [Slot(start: 0, clip: song, voice: voice)]
         }
-        XCTAssertEqual(rows.map(\.text), ["02:59:54  1901", "03:00:00  1901\n    03:00:05  DJ · intro"])
+        XCTAssertEqual(rows.map(\.text), ["02:59:54  1901.m4a", "03:00:00  1901.m4a\n    03:00:05  DJ · intro.m4a"])
     }
 }

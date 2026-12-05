@@ -1,15 +1,132 @@
 import Foundation
 import CryptoKit
 
+nonisolated enum BroadcastClock {
+    // TODO: После проверки эфира установите testDay = nil, чтобы вернуть текущую дату в Debug.
+    #if DEBUG
+    static let testDay: DateComponents? = DateComponents(year: 2026, month: 12, day: 4)
+    #else
+    static let testDay: DateComponents? = nil
+    #endif
+
+    static func now(_ instant: Date = Date(), timeZone: TimeZone = .current) -> Date {
+        guard var day = testDay else { return instant }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let time = calendar.dateComponents([.hour, .minute, .second, .nanosecond], from: instant)
+        day.hour = time.hour
+        day.minute = time.minute
+        day.second = time.second
+        day.nanosecond = time.nanosecond
+        return calendar.date(from: day) ?? instant
+    }
+}
+
 nonisolated struct Clip: Sendable {
     let url: URL
     let title: String
     let duration: Double
     let intro: Range<Double>?
     let alias: String
+    var relativePath: String? = nil
+    var outro: Range<Double>? = nil
+
+    var guideName: String {
+        let stem = url.deletingPathExtension().lastPathComponent
+        let hash = stem.components(separatedBy: "__bank_")[0]
+        if hash.count == 8, hash.allSatisfy({ $0.isHexDigit }), let relativePath {
+            return relativePath
+        }
+        return url.lastPathComponent
+    }
+}
+
+nonisolated struct ProgrammeRules: Decodable, Sendable {
+    struct Transition: Decodable, Sendable {
+        let category: String
+        let factors: [Factor]
+
+        init(from decoder: Decoder) throws {
+            var fields = try decoder.unkeyedContainer()
+            category = try fields.decode(String.self)
+            factors = try fields.decode([Factor].self)
+        }
+    }
+
+    enum Factor: Decodable, Sendable {
+        case constant(Double)
+        case count(String, [Double])
+        case curve(String, String, [[Double]])
+
+        init(from decoder: Decoder) throws {
+            if let number = try? decoder.singleValueContainer().decode(Double.self) {
+                self = .constant(number)
+                return
+            }
+            var fields = try decoder.unkeyedContainer()
+            let kind = try fields.decode(String.self)
+            let category = try fields.decode(String.self)
+            if kind == "c" {
+                self = .count(category, try fields.decode([Double].self))
+            } else {
+                self = .curve(kind, category, try fields.decode([[Double]].self))
+            }
+        }
+
+        func value(previous: String, run: Int, time: Double, hour: Double, ended: [String: Double]) -> Double {
+            switch self {
+            case let .constant(number): return number
+            case let .count(category, weights):
+                guard !weights.isEmpty else { return 0 }
+                let index = category == previous ? max(0, run - 1) : 0
+                return weights[min(index, weights.count - 1)]
+            case let .curve(kind, category, points):
+                guard kind == "s" || kind == "h", let first = points.first, first.count == 2 else { return 0 }
+                let x = kind == "h" ? hour : time - (ended[category] ?? 0)
+                var left = first
+                for right in points.dropFirst() where right.count == 2 {
+                    if x < right[0] {
+                        guard x > left[0] else { return left[1] }
+                        return left[1] + (right[1] - left[1]) * (x - left[0]) / (right[0] - left[0])
+                    }
+                    left = right
+                }
+                return left[1]
+            }
+        }
+    }
+
+    let table: [String: [Transition]]
+    let history: [String: Int]
+
+    func choose(previous: String, run: Int, time: Double, hour: Double, ended: [String: Double],
+                pools: [String: [Clip]], random: inout RandomStream) -> String {
+        for key in [previous, ""] {
+            var choices: [(category: String, upper: Double)] = []
+            var sum = 0.0
+            for row in table[key] ?? [] where pools[row.category]?.isEmpty == false {
+                // Give listeners twenty minutes between blocks; consecutive spots belong to one block.
+                if row.category == "advert", previous != "advert",
+                   let lastBreak = ended["advert"], time - lastBreak < 1200 { continue }
+                let weight = row.factors.reduce(1.0) { product, factor in
+                    product * max(0, factor.value(previous: previous, run: run, time: time, hour: hour, ended: ended))
+                }
+                if weight > 0 {
+                    sum += weight
+                    choices.append((row.category, sum))
+                }
+            }
+            if !choices.isEmpty {
+                let draw = Double(random.draw(1 << 30)) / Double(1 << 30) * sum
+                return choices.first(where: { draw < $0.upper })!.category
+            }
+        }
+        return "music"
+    }
 }
 
 nonisolated struct Station: Sendable {
+    var rules: ProgrammeRules?
     var pools: [String: [Clip]] = [:]
     var voices: [String: [Clip]] = [:]
 }
@@ -18,6 +135,27 @@ nonisolated struct Slot: Sendable {
     let start: Double
     let clip: Clip
     let voice: Clip?
+    var category = "music"
+    var closingVoice: Clip?
+
+    var spokenParts: [(clip: Clip, offset: Double)] {
+        var parts: [(Clip, Double)] = []
+        if let voice, let start = clip.intro?.lowerBound { parts.append((voice, start)) }
+        if let closingVoice, let end = clip.outro?.upperBound {
+            parts.append((closingVoice, end - closingVoice.duration))
+        }
+        return parts
+    }
+
+    var guideLabel: String {
+        switch category {
+        case "advert": return "Реклама · " + clip.guideName
+        case "dj_banter", "dj_banter_story": return "Ведущий · " + clip.guideName
+        case "talk", "talk_night": return "Разговор · " + clip.guideName
+        case "news": return "Новости · " + clip.guideName
+        default: return clip.guideName
+        }
+    }
 }
 
 nonisolated struct RandomStream {
@@ -39,12 +177,22 @@ nonisolated extension Station {
         var bags: [String: [Clip]] = [:]
         var result: [Slot] = []
         var time = 0.0
+        var previous = ""
+        var run = 0
+        var ended: [String: Double] = [:]
+        var recent: [String: [URL]] = [:]
+        let zone = TimeZone(identifier: "America/New_York")!
         var songs = 0
         var nextNews = 3600.0
         var nextAd = 900.0
         while time < 86400 {
             var kind = "music"
-            if songs >= 2 {
+            if let rules {
+                let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
+                let seconds = (Int(time) + zone.secondsFromGMT(for: instant) + 86400) % 86400
+                kind = rules.choose(previous: previous, run: run, time: time, hour: Double(seconds / 1800) / 2,
+                                    ended: ended, pools: pools, random: &random)
+            } else if songs >= 2 {
                 if time >= nextNews && pools["news"] != nil {
                     kind = "news"
                     nextNews = time + 3600
@@ -56,12 +204,22 @@ nonisolated extension Station {
                 }
             }
             guard let pool = pools[kind], !pool.isEmpty else { break }
-            if bags[kind]?.isEmpty != false { bags[kind] = pool }
-            var index = random.draw(bags[kind]!.count)
-            if bags[kind]!.count > 1 && bags[kind]![index].url == result.last?.clip.url {
-                index = (index + 1) % bags[kind]!.count
+            let clip: Clip
+            if let history = rules?.history[kind] {
+                let excluded = Set(recent[kind] ?? [])
+                let available = pool.filter { !excluded.contains($0.url) }
+                let choices = available.isEmpty ? pool : available
+                clip = choices[random.draw(choices.count)]
+                let limit = min(max(0, history), pool.count - 1)
+                recent[kind] = Array(((recent[kind] ?? []) + [clip.url]).suffix(limit))
+            } else {
+                if bags[kind]?.isEmpty != false { bags[kind] = pool }
+                var index = random.draw(bags[kind]!.count)
+                if bags[kind]!.count > 1 && bags[kind]![index].url == result.last?.clip.url {
+                    index = (index + 1) % bags[kind]!.count
+                }
+                clip = bags[kind]!.remove(at: index)
             }
-            let clip = bags[kind]!.remove(at: index)
             var voice: Clip?
             if kind == "music", let window = clip.intro, dj.draw(2) == 0 {
                 for key in ["dj_intro_" + clip.alias, "dj_intro"] {
@@ -72,9 +230,31 @@ nonisolated extension Station {
                     }
                 }
             }
-            result.append(Slot(start: time, clip: clip, voice: voice))
+            result.append(Slot(start: time, clip: clip, voice: voice, category: kind))
             time += clip.duration
+            run = kind == previous ? run + 1 : 1
+            previous = kind
+            ended[kind] = time
             songs = kind == "music" ? songs + 1 : 0
+        }
+        var closing = RandomStream(state: seed ^ 67890)
+        for index in result.indices {
+            let slot = result[index]
+            guard slot.category == "music", let window = slot.clip.outro else { continue }
+            let next = index + 1 < result.count ? result[index + 1].category : ""
+            let lead = next == "news" ? "dj_to_news" : next == "advert" ? "dj_to_ads" : ""
+            for key in [lead, "dj_outro_" + slot.clip.alias, "dj_outro"] where !key.isEmpty {
+                let candidates = (voices[key] ?? []).filter { voice in
+                    let start = window.upperBound - voice.duration
+                    let introEnd = (slot.clip.intro?.lowerBound ?? 0) + (slot.voice?.duration ?? 0)
+                    return start >= max(window.lowerBound, introEnd) && slot.start + window.upperBound <= 86400
+                }
+                guard !candidates.isEmpty else { continue }
+                if closing.draw(100) < (key == lead ? 70 : 35) {
+                    result[index].closingVoice = candidates[closing.draw(candidates.count)]
+                }
+                break
+            }
         }
         return result
     }
@@ -109,6 +289,8 @@ nonisolated enum Library {
         }
         struct News: Decodable { let eligible_stations: [String] }
         let streams: [String: Stream]
+        let station_objects: [String: String?]?
+        let programme_rules: [String: ProgrammeRules]?
         let global_pools: [String: News]
     }
     static func load(_ root: URL) async throws -> [String: Station] {
@@ -124,6 +306,11 @@ nonisolated enum Library {
         let catalog = try decoder.decode(Catalog.self, from: await bytes("metadata/catalog.json"))
         var stations: [String: Station] = [:]
         var news: [Clip] = []
+        var rulesByStation: [String: ProgrammeRules] = [:]
+        for (key, name) in catalog.station_objects ?? [:] {
+            if let name, let rules = catalog.programme_rules?[key] { rulesByStation[name] = rules }
+        }
+        let allowed = rulesByStation.mapValues { Set($0.table.values.flatMap { $0.map(\.category) }) }
         for id in manifest.items.keys.sorted() {
             guard let file = manifest.items[id], file.status == "exported",
                   let path = file.relative_file, !path.split(separator: "/").contains(".."),
@@ -132,26 +319,28 @@ nonisolated enum Library {
             let url = root.appendingPathComponent(path)
             let name = file.wave_name ?? url.deletingPathExtension().lastPathComponent
             let label = [stream.artist, stream.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — ")
-            let starts = stream.markers.filter { $0.value_u32 == 0x449687ba }
-            let ends = stream.markers.filter { $0.value_u32 == 0x2cc6e05e }
-            var window: Range<Double>?
-            if starts.count == 1, ends.count == 1, starts[0].seconds >= 0,
-               starts[0].seconds < ends[0].seconds, ends[0].seconds <= seconds {
-                window = starts[0].seconds..<ends[0].seconds
+            func window(_ start: UInt32, _ end: UInt32) -> Range<Double>? {
+                let starts = stream.markers.filter { $0.value_u32 == start }
+                let ends = stream.markers.filter { $0.value_u32 == end }
+                guard starts.count == 1, ends.count == 1, starts[0].seconds >= 0,
+                      starts[0].seconds < ends[0].seconds, ends[0].seconds <= duration else { return nil }
+                return starts[0].seconds..<ends[0].seconds
             }
             // The named Opus export accounts for 312 pre-skip samples at 48 kHz.
             let duration = seconds - 312.0 / 48000
             func clip(_ alias: String) -> Clip {
-                Clip(url: url, title: label.isEmpty ? name : label, duration: duration, intro: window, alias: alias)
+                Clip(url: url, title: label.isEmpty ? name : label, duration: duration,
+                     intro: window(0x449687ba, 0x2cc6e05e), alias: alias, relativePath: path,
+                     outro: window(0x7dce9fa0, 0x71d8dcad))
             }
             if stream.global_categories?.contains("news") == true { news.append(clip("")) }
             for member in stream.memberships {
                 let station = member.station
-                if name.hasPrefix("dj_intro_"), let split = name.lastIndex(of: "_") {
+                if ["dj_intro_", "dj_outro_", "dj_to_news_", "dj_to_ads_"].contains(where: name.hasPrefix), let split = name.lastIndex(of: "_") {
                     stations[station, default: Station()].voices[String(name[..<split]), default: []].append(clip(""))
                 } else {
-                    let kind = name.contains("_ident_") ? "ident" : member.category
-                    guard ["music", "advert", "ident"].contains(kind) else { continue }
+                    let kind = member.category
+                    guard allowed[station]?.contains(kind) == true || ["music", "advert", "ident"].contains(kind) else { continue }
                     stations[station, default: Station()].pools[kind, default: []].append(clip(member.title_identifier?.lowercased() ?? ""))
                 }
             }
@@ -159,6 +348,7 @@ nonisolated enum Library {
         for name in catalog.global_pools["news"]?.eligible_stations ?? [] where stations[name] != nil && !news.isEmpty {
             stations[name]?.pools["news"] = news
         }
+        for (name, rules) in rulesByStation { stations[name]?.rules = rules }
         return stations.filter { $0.value.pools["music"] != nil }
     }
 }
@@ -215,13 +405,13 @@ nonisolated struct GuideEntry: Identifiable {
                 let duration = min(slot.clip.duration, 86400 - slot.start)
                 guard start < interval.end, start.addingTimeInterval(duration) > interval.start else { continue }
                 let prefix = start < interval.start ? "вчера " : ""
-                var overlay: String?
-                if let voice = slot.voice, let offset = slot.clip.intro?.lowerBound,
-                   offset + voice.duration <= duration {
-                    let time = clock.string(from: start.addingTimeInterval(offset))
-                    overlay = "\(time)  DJ · \(voice.title)"
+                let lines = slot.spokenParts.compactMap { part -> String? in
+                    guard part.offset + part.clip.duration <= duration else { return nil }
+                    let time = clock.string(from: start.addingTimeInterval(part.offset))
+                    return "\(time)  DJ · \(part.clip.guideName)"
                 }
-                rows.append(GuideEntry(id: start, main: prefix + clock.string(from: start) + "  " + slot.clip.title,
+                let overlay = lines.isEmpty ? nil : lines.joined(separator: "\n    ")
+                rows.append(GuideEntry(id: start, main: prefix + clock.string(from: start) + "  " + slot.guideLabel,
                                        overlay: overlay))
             }
         }

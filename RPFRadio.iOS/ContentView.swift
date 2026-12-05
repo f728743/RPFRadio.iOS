@@ -86,7 +86,7 @@ struct ContentView: View {
 
 private struct GuideView: View {
     let radio: Player
-    @State private var date = Date()
+    @State private var date = BroadcastClock.now()
     @State private var rows: [GuideEntry] = []
 
     private var text: String {
@@ -96,12 +96,17 @@ private struct GuideView: View {
 
     var body: some View {
         VStack {
-            DatePicker("Эфир", selection: $date, displayedComponents: .date)
-                .padding(.horizontal)
+            if BroadcastClock.testDay == nil {
+                DatePicker("Эфир", selection: $date, displayedComponents: .date)
+                    .padding(.horizontal)
+            } else {
+                Text(date, style: .date)
+            }
             ScrollViewReader { proxy in
                 TimelineView(.periodic(from: .now, by: 1)) { tick in
-                    let current = Calendar.current.isDate(date, inSameDayAs: tick.date)
-                        ? rows.last(where: { $0.id <= tick.date })?.id : nil
+                    let now = BroadcastClock.now(tick.date)
+                    let current = Calendar.current.isDate(date, inSameDayAs: now)
+                        ? rows.last(where: { $0.id <= now })?.id : nil
                     List(rows) { row in
                         VStack(alignment: .leading, spacing: 5) {
                             Text(row.main).monospacedDigit()
@@ -116,8 +121,8 @@ private struct GuideView: View {
                 }
                 .onChange(of: date, initial: true) {
                     rows = GuideEntry.entries(for: date, schedule: radio.schedule(day:))
-                    let now = Date()
-                    let target = Calendar.current.isDateInToday(date)
+                    let now = BroadcastClock.now()
+                    let target = Calendar.current.isDate(date, inSameDayAs: now)
                         ? rows.last(where: { $0.id <= now }) : rows.first
                     if let target { proxy.scrollTo(target.id, anchor: .top) }
                 }

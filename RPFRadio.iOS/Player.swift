@@ -51,7 +51,7 @@ import Observation
         stop()
         #if DEBUG
         if live == nil, stations[selected] != nil {
-            let now = Date()
+            let now = BroadcastClock.now()
             print(GuideEntry.heading(station: selected, date: now))
             for entry in GuideEntry.entries(for: now, schedule: schedule(day:)) {
                 print(entry.text)
@@ -69,14 +69,23 @@ import Observation
                     queue.insert(AVPlayerItem(url: live), after: nil)
                     queue.play()
                 }
+                var previousTime = BroadcastClock.now()
                 while !Task.isCancelled {
+                    if live == nil, BroadcastClock.testDay != nil {
+                        let now = BroadcastClock.now()
+                        if now < previousTime {
+                            queue.removeAllItems()
+                            nextSlot = nil
+                        }
+                        previousTime = now
+                    }
                     if let error = queue.currentItem?.error ?? queue.error { throw error }
                     if live == nil && queue.items().count < 2 {
                         let position: BroadcastCursor
                         if let nextSlot, queue.currentItem != nil {
                             position = nextSlot
                         } else {
-                            position = try BroadcastCursor.tune(at: Date().timeIntervalSince1970) { schedule(day: $0) }
+                            position = try BroadcastCursor.tune(at: BroadcastClock.now().timeIntervalSince1970) { schedule(day: $0) }
                         }
                         let slots = schedule(day: position.day)
                         guard slots.indices.contains(position.index) else { throw CocoaError(.fileReadCorruptFile) }
@@ -86,12 +95,12 @@ import Observation
                         let item = try await compose(slot, duration: duration)
                         try Task.checkCancellation()
                         let tuning = queue.currentItem == nil
-                        if tuning && Date().timeIntervalSince1970 >= start + duration { continue }
+                        if tuning && BroadcastClock.now().timeIntervalSince1970 >= start + duration { continue }
                         nextSlot = position.next(in: slots)
                         titles[ObjectIdentifier(item)] = slot.clip.title
                         queue.insert(item, after: nil)
                         if tuning {
-                            let offset = Date().timeIntervalSince1970 - start
+                            let offset = BroadcastClock.now().timeIntervalSince1970 - start
                             await queue.seek(to: time(max(0, offset)), toleranceBefore: .zero, toleranceAfter: .zero)
                             try Task.checkCancellation()
                         }
@@ -138,10 +147,12 @@ import Observation
         }
         let music = try await add(slot.clip, at: 0, limit: duration)
         let mix = AVMutableAudioMix()
-        if let voice = slot.voice, let start = slot.clip.intro?.lowerBound,
-           start + voice.duration <= duration,
-           (try? await add(voice, at: start, limit: voice.duration)) != nil {
-            let gain = AVMutableAudioMixInputParameters(track: music)
+        let gain = AVMutableAudioMixInputParameters(track: music)
+        for part in slot.spokenParts {
+            let start = part.offset
+            let voice = part.clip
+            guard start + voice.duration <= duration,
+                  (try? await add(voice, at: start, limit: voice.duration)) != nil else { continue }
             let end = start + voice.duration
             gain.setVolumeRamp(fromStartVolume: 1, toEndVolume: 0.25,
                                timeRange: CMTimeRange(start: time(max(0,start-0.35)), end: time(start)))
