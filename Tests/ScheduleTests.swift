@@ -12,7 +12,7 @@ final class ScheduleTests: XCTestCase {
 
     private var station: Station {
         Station(pools: ["music": ["A", "B", "C", "D"].map { clip($0, intro: 5..<10) }],
-                voices: ["dj_intro": [clip("voice", 4)]])
+                voices: ["intro": [clip("voice", 4)]])
     }
 
     func testSameDayReproducesMusicTimingAndVoicesAfterSwitching() {
@@ -79,9 +79,9 @@ final class ScheduleTests: XCTestCase {
 
     func testSpecificVoiceWinsAndLongVoiceFallsBackToGeneric() {
         var radio = station
-        radio.voices["dj_intro_A"] = [clip("specific", 5)]
-        radio.voices["dj_intro_B"] = [clip("too long", 200)]
-        radio.voices["dj_intro_C"] = [clip("long intro", 11)]
+        radio.voices["intro:A"] = [clip("specific", 5)]
+        radio.voices["intro:B"] = [clip("too long", 200)]
+        radio.voices["intro:C"] = [clip("long intro", 11)]
         let slots = radio.schedule(name: "FM", day: day)
         func voices(_ title: String) -> Set<String> {
             Set(slots.filter { $0.clip.title == title }.compactMap { $0.voice?.title })
@@ -103,31 +103,13 @@ final class ScheduleTests: XCTestCase {
         XCTAssertThrowsError(try BroadcastCursor.tune(at: 0) { _ in [] })
     }
 
-    func testBreaksRespectIntervalsAndHaveNoSongIntro() {
+    func testShuffleOnlyUsesConfiguredPool() {
         var radio = station
-        radio.pools["advert"] = [clip("advert", 30)]
-        radio.pools["news"] = [clip("news", 60)]
         radio.pools["ident"] = [clip("ident", 5)]
+        radio.shuffle = "ident"
         let slots = radio.schedule(name: "FM", day: day)
-        var previous = ["news": 0.0, "advert": 0.0]
-        var songs = 0
-        for slot in slots {
-            let title = slot.clip.title
-            guard ["news", "advert", "ident"].contains(title) else {
-                songs += 1
-                continue
-            }
-            XCTAssertGreaterThanOrEqual(songs, 2)
-            songs = 0
-            XCTAssertNil(slot.voice)
-            if let last = previous[title] {
-                XCTAssertGreaterThanOrEqual(slot.start - last, title == "news" ? 3600 : 900)
-                previous[title] = slot.start
-            }
-        }
-        for title in ["news", "advert", "ident"] {
-            XCTAssertTrue(slots.contains { $0.clip.title == title })
-        }
+        XCTAssertFalse(slots.isEmpty)
+        XCTAssertTrue(slots.allSatisfy { $0.category == .ident && $0.voice == nil })
     }
 
     func testGuideUsesRelativePathsOnlyForExtractorHashes() {
@@ -163,8 +145,10 @@ final class ScheduleTests: XCTestCase {
         }
     }
 
-    func testGuideLabelsBreaksByCategoryRegardlessOfFilename() {
+    func testGuideLabelsBreaksByCategoryRegardlessOfFilename() throws {
         var radio = station
+        let rules = #"{"table":{"first":[{"to":"news","weights":[1]}],"news":[{"to":"advert","weights":[1]}]},"history":{}}"#
+        radio.rules = try JSONDecoder().decode(ProgrammeRules.self, from: Data(rules.utf8))
         radio.pools["news"] = [clip("bulletin", 30)]
         radio.pools["advert"] = [clip("spot", 20)]
         var calendar = Calendar(identifier: .gregorian)

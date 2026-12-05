@@ -32,6 +32,8 @@ nonisolated struct Clip: Sendable {
     var outro: Range<Double>? = nil
 
     var acceptsBed = false
+    var sourceStart = 0.0
+    var linked: Set<String> = []
 
     var guideName: String {
         let stem = url.deletingPathExtension().lastPathComponent
@@ -48,10 +50,9 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
         let category: String
         let factors: [Factor]
 
-        init(from decoder: Decoder) throws {
-            var fields = try decoder.unkeyedContainer()
-            category = try fields.decode(String.self)
-            factors = try fields.decode([Factor].self)
+        enum CodingKeys: String, CodingKey {
+            case category = "to"
+            case factors = "weights"
         }
     }
 
@@ -68,7 +69,7 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
             var fields = try decoder.unkeyedContainer()
             let kind = try fields.decode(String.self)
             let category = try fields.decode(String.self)
-            if kind == "c" {
+            if kind == "runLength" {
                 self = .count(category, try fields.decode([Double].self))
             } else {
                 self = .curve(kind, category, try fields.decode([[Double]].self))
@@ -83,8 +84,8 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
                 let index = category == previous ? max(0, run - 1) : 0
                 return weights[min(index, weights.count - 1)]
             case let .curve(kind, category, points):
-                guard kind == "s" || kind == "h", let first = points.first, first.count == 2 else { return 0 }
-                let x = kind == "h" ? hour : time - (ended[category] ?? 0)
+                guard kind == "secondsSince" || kind == "hour", let first = points.first, first.count == 2 else { return 0 }
+                let x = kind == "hour" ? hour : time - (ended[category] ?? 0)
                 var left = first
                 for right in points.dropFirst() where right.count == 2 {
                     if x < right[0] {
@@ -98,18 +99,18 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
         }
     }
 
+    let fallback: String?
     let table: [String: [Transition]]
     let history: [String: Int]
 
     func choose(previous: String, run: Int, time: Double, hour: Double, ended: [String: Double],
-                pools: [String: [Clip]], random: inout RandomStream) -> String {
-        for key in [previous, ""] {
+                pools: [String: [Clip]], adGap: Double, random: inout RandomStream) -> String {
+        for key in [previous, "first"] {
             var choices: [(category: String, upper: Double)] = []
             var sum = 0.0
             for row in table[key] ?? [] where pools[row.category]?.isEmpty == false {
-                // Give listeners twenty minutes between blocks; consecutive spots belong to one block.
                 if row.category == "advert", previous != "advert",
-                   let lastBreak = ended["advert"], time - lastBreak < 1200 { continue }
+                   let lastBreak = ended["advert"], time - lastBreak < adGap { continue }
                 let weight = row.factors.reduce(1.0) { product, factor in
                     product * max(0, factor.value(previous: previous, run: run, time: time, hour: hour, ended: ended))
                 }
@@ -123,11 +124,17 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
                 return choices.first(where: { draw < $0.upper })!.category
             }
         }
-        return "music"
+        return fallback ?? "music"
     }
 }
 
 nonisolated struct Station: Sendable {
+    var name = ""
+    var collection = ""
+    var zone = TimeZone(identifier: "America/New_York")!
+    var settings = BroadcastSettings.standard
+    var program: FragmentProgram?
+    var shuffle = "music"
     var rules: ProgrammeRules?
     var pools: [String: [Clip]] = [:]
     var voices: [String: [Clip]] = [:]
@@ -180,8 +187,10 @@ nonisolated struct Slot: Sendable {
     var bed: Clip?
     var context: Context?
 
+    var layers: [(clip: Clip, offset: Double)] = []
+
     var spokenParts: [(clip: Clip, offset: Double)] {
-        var parts: [(Clip, Double)] = []
+        var parts: [(Clip, Double)] = layers
         if let voice, let start = clip.intro?.lowerBound { parts.append((voice, start)) }
         if let closingVoice, let end = clip.outro?.upperBound {
             parts.append((closingVoice, end - closingVoice.duration))
@@ -203,6 +212,11 @@ nonisolated struct Slot: Sendable {
 
 nonisolated struct RandomStream {
     var state: UInt64
+    mutating func chance(_ percent: Int) -> Bool {
+        // Keep the original coin toss for reproducibility at 50%.
+        percent == 50 ? draw(2) == 0 : draw(100) < percent
+    }
+
     mutating func draw(_ count: Int) -> Int {
         state &+= 0x9E3779B97F4A7C15
         var z = state
@@ -231,14 +245,15 @@ nonisolated struct VoiceRotation {
 }
 
 nonisolated enum StationContext {
-    static func announcements(at instant: Date) -> [(context: Slot.Context, key: String)] {
+    static func announcements(at instant: Date, zone: TimeZone, settings: BroadcastSettings) -> [(context: Slot.Context, key: String)] {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        calendar.timeZone = zone
         let hour = calendar.component(.hour, from: instant)
-        let period = hour < 5 ? "night" : hour < 12 ? "morning" : hour < 18 ? "afternoon" : hour < 22 ? "evening" : "night"
-        let block = Int64(floor(instant.timeIntervalSince1970 / 21600))
+        let periods = settings.periods.sorted { ($0.value, $0.key) < ($1.value, $1.key) }
+        let period = (periods.last { $0.value <= hour } ?? periods.last!).key
+        let block = Int64(floor(instant.timeIntervalSince1970 / settings.weatherSeconds))
         var weather = RandomStream(state: UInt64(bitPattern: block) ^ 0x57454154484552)
-        return [(.timeOfDay, "dj_tod_" + period), (.weather, weather.draw(3) == 0 ? "dj_weather_bad" : "dj_weather_good")]
+        return [(.timeOfDay, "period:" + period), (.weather, weather.draw(settings.badWeatherEvery) == 0 ? "weather:bad" : "weather:good")]
     }
 }
 
@@ -246,39 +261,27 @@ nonisolated extension Station {
     func schedule(name: String, day: Int) -> [Slot] {
         let seed = SHA256.hash(data: Data("\(name)|\(day)".utf8)).prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         var random = RandomStream(state: seed)
+        if let program { return program.schedule(day: day, zone: zone, random: &random) }
         var dj = RandomStream(state: seed ^ 12345)
         var rotation = VoiceRotation()
         var presentation = RandomStream(state: seed ^ 0x424544)
-        var lastContext = -1800.0
+        var lastContext = -settings.announcementGap
         var bags: [String: [Clip]] = [:]
         var result: [Slot] = []
         var time = 0.0
-        var previous = ""
+        var previous = "first"
         var run = 0
         var ended: [String: Double] = [:]
         var recent: [String: [URL]] = [:]
-        let zone = TimeZone(identifier: "America/New_York")!
-        var songs = 0
-        var nextNews = 3600.0
-        var nextAd = 900.0
+
         while time < 86400 {
-            var category: Slot.Category = .music
+            var category = Slot.Category(catalogKey: shuffle)
             if let rules {
                 let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
                 let seconds = (Int(time) + zone.secondsFromGMT(for: instant) + 86400) % 86400
                 let key = rules.choose(previous: previous, run: run, time: time, hour: Double(seconds / 1800) / 2,
-                                    ended: ended, pools: pools, random: &random)
+                                    ended: ended, pools: pools, adGap: settings.adGap, random: &random)
                 category = Slot.Category(catalogKey: key)
-            } else if songs >= 2 {
-                if time >= nextNews && pools["news"] != nil {
-                    category = .news
-                    nextNews = time + 3600
-                } else if time >= nextAd && pools["advert"] != nil {
-                    category = .advert
-                    nextAd = time + 900
-                } else if pools["ident"] != nil && random.draw(2) == 0 {
-                    category = .ident
-                }
             }
             let kind = category.catalogKey
             guard let pool = pools[kind], !pool.isEmpty else { break }
@@ -297,18 +300,18 @@ nonisolated extension Station {
                 clip = bags[kind]!.remove(at: index)
             }
             var voice: Clip?
-            if category == .music, let window = clip.intro, dj.draw(2) == 0 {
+            if settings.overlayCategories.contains(kind), let window = clip.intro, dj.chance(settings.introPercent) {
                 let limit = min(clip.duration, 86400 - time)
-                for key in ["dj_intro_" + clip.alias, "dj_intro"] {
+                for key in ["intro:" + clip.alias, "intro"] {
                     let options = (voices[key] ?? []).filter { window.lowerBound + $0.duration <= limit }
                     voice = rotation.pick(options, preferredLength: window.upperBound - window.lowerBound, random: &dj)
                     if voice != nil { break }
                 }
             }
             var context: Slot.Context?
-            if category == .djBanter, time - lastContext >= 1800, presentation.draw(3) == 0 {
+            if settings.announcementCategories.contains(kind), time - lastContext >= settings.announcementGap, presentation.draw(settings.announcementEvery) == 0 {
                 let instant = Date(timeIntervalSince1970: Double(day) * 86400 + time)
-                let announcements = StationContext.announcements(at: instant).filter { voices[$0.key]?.isEmpty == false }
+                let announcements = StationContext.announcements(at: instant, zone: zone, settings: settings).filter { voices[$0.key]?.isEmpty == false }
                 if !announcements.isEmpty {
                     let (topic, key) = announcements[presentation.draw(announcements.count)]
                     let options = voices[key, default: []].filter { time + $0.duration <= 86400 }
@@ -323,23 +326,22 @@ nonisolated extension Station {
                 let limit = min(max(0, history), pool.count - 1)
                 recent[kind] = Array(((recent[kind] ?? []) + [clip.url]).suffix(limit))
             }
-            let bed = clip.acceptsBed ? rotation.pick(voices["music_bed", default: []], random: &presentation) : nil
+            let bed = clip.acceptsBed ? rotation.pick(voices["bed", default: []], random: &presentation) : nil
             result.append(Slot(start: time, clip: clip, voice: voice, category: category, bed: bed, context: context))
             time += clip.duration
             run = kind == previous ? run + 1 : 1
             previous = kind
             ended[kind] = time
-            songs = category == .music ? songs + 1 : 0
         }
         var closing = RandomStream(state: seed ^ 67890)
         for index in result.indices {
             let slot = result[index]
-            guard slot.category == .music, let window = slot.clip.outro else { continue }
+            guard settings.overlayCategories.contains(slot.category.catalogKey), let window = slot.clip.outro else { continue }
             let next = index + 1 < result.count ? result[index + 1].category : nil
-            let lead = next == .news ? "dj_to_news" : next == .advert ? "dj_to_ads" : ""
-            let specific = voices["dj_outro_" + slot.clip.alias, default: []]
-            let ordinary = specific + voices["dj_outro", default: []]
-            let groups = lead.isEmpty ? [(ordinary, 35)] : [(voices[lead, default: []], 70), (ordinary, 35)]
+            let lead = next.map { "before:" + $0.catalogKey } ?? ""
+            let specific = voices["outro:" + slot.clip.alias, default: []]
+            let ordinary = specific + voices["outro", default: []]
+            let groups = lead.isEmpty ? [(ordinary, settings.outroPercent)] : [(voices[lead, default: []], settings.leadPercent), (ordinary, settings.outroPercent)]
             for (pool, chance) in groups {
                 let candidates = pool.filter { voice in
                     let start = window.upperBound - voice.duration
@@ -354,110 +356,6 @@ nonisolated extension Station {
             }
         }
         return result
-    }
-}
-
-nonisolated enum Library {
-    struct Manifest: Decodable {
-        struct File: Decodable {
-            let status: String
-            let relative_file: String?
-            let packet_seconds: Double?
-            let wave_name: String?
-            let sha256: String?
-        }
-        let items: [String: File]
-    }
-    struct Catalog: Decodable {
-        struct Member: Decodable {
-            let station: String
-            let category: String
-            let title_identifier: String?
-        }
-        struct Marker: Decodable {
-            let value_u32: UInt32?
-            let seconds: Double
-        }
-        struct Stream: Decodable {
-            let title: String?
-            let artist: String?
-            let memberships: [Member]
-            let markers: [Marker]
-            let global_categories: [String]?
-        }
-        struct News: Decodable { let eligible_stations: [String] }
-        let streams: [String: Stream]
-        let station_objects: [String: String?]?
-        let programme_rules: [String: ProgrammeRules]?
-        let global_pools: [String: News]
-    }
-    static func load(_ root: URL) async throws -> [String: Station] {
-        func bytes(_ path: String) async throws -> Data {
-            let url = root.appendingPathComponent(path)
-            if url.isFileURL { return try Data(contentsOf: url) }
-            let (data, response) = try await URLSession.shared.data(from: url)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-            return data
-        }
-        let decoder = JSONDecoder()
-        #if SWIFT_PACKAGE
-        let bundle = Bundle.module
-        #else
-        let bundle = Bundle.main
-        #endif
-        let dryFile = try bundle.url(forResource: "dry-banter", withExtension: "json")
-            .map { try Data(contentsOf: $0) }
-        let dryHashes = try dryFile.map { try decoder.decode(Set<String>.self, from: $0) } ?? []
-        let manifest = try decoder.decode(Manifest.self, from: await bytes("export_manifest.json"))
-        let catalog = try decoder.decode(Catalog.self, from: await bytes("metadata/catalog.json"))
-        var stations: [String: Station] = [:]
-        var news: [Clip] = []
-        var rulesByStation: [String: ProgrammeRules] = [:]
-        for (key, name) in catalog.station_objects ?? [:] {
-            if let name, let rules = catalog.programme_rules?[key] { rulesByStation[name] = rules }
-        }
-        let allowed = rulesByStation.mapValues { Set($0.table.values.flatMap { $0.map(\.category) }) }
-        for id in manifest.items.keys.sorted() {
-            guard let file = manifest.items[id], file.status == "exported",
-                  let path = file.relative_file, !path.split(separator: "/").contains(".."),
-                  let seconds = file.packet_seconds, seconds > 0.01,
-                  let stream = catalog.streams[id] else { continue }
-            let url = root.appendingPathComponent(path)
-            let name = file.wave_name ?? url.deletingPathExtension().lastPathComponent
-            let label = [stream.artist, stream.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — ")
-            func window(_ start: UInt32, _ end: UInt32) -> Range<Double>? {
-                let starts = stream.markers.filter { $0.value_u32 == start }
-                let ends = stream.markers.filter { $0.value_u32 == end }
-                guard starts.count == 1, ends.count == 1, starts[0].seconds >= 0,
-                      starts[0].seconds < ends[0].seconds, ends[0].seconds <= duration else { return nil }
-                return starts[0].seconds..<ends[0].seconds
-            }
-            // The named Opus export accounts for 312 pre-skip samples at 48 kHz.
-            let duration = seconds - 312.0 / 48000
-            func clip(_ alias: String) -> Clip {
-                Clip(url: url, title: label.isEmpty ? name : label, duration: duration,
-                     intro: window(0x449687ba, 0x2cc6e05e), alias: alias, relativePath: path,
-                     outro: window(0x7dce9fa0, 0x71d8dcad), acceptsBed: dryHashes.contains(file.sha256 ?? ""))
-            }
-            if stream.global_categories?.contains("news") == true { news.append(clip("")) }
-            for member in stream.memberships {
-                let station = member.station
-                if member.category == "music_bed" {
-                    stations[station, default: Station()].voices["music_bed", default: []].append(clip(""))
-                } else if ["dj_tod_", "dj_weather_", "dj_intro_", "dj_outro_", "dj_to_news_", "dj_to_ads_"].contains(where: name.hasPrefix), let split = name.lastIndex(of: "_") {
-                    stations[station, default: Station()].voices[String(name[..<split]), default: []].append(clip(""))
-                } else {
-                    let kind = member.category
-                    guard allowed[station]?.contains(kind) == true || ["music", "advert", "ident"].contains(kind) else { continue }
-                    stations[station, default: Station()].pools[kind, default: []].append(clip(member.title_identifier?.lowercased() ?? ""))
-                }
-            }
-        }
-        for name in catalog.global_pools["news"]?.eligible_stations ?? [] where stations[name] != nil && !news.isEmpty {
-            stations[name]?.pools["news"] = news
-        }
-        for (name, rules) in rulesByStation { stations[name]?.rules = rules }
-        return stations.filter { $0.value.pools["music"] != nil }
     }
 }
 

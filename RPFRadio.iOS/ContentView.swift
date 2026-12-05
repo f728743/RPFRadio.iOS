@@ -13,7 +13,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Image(systemName: "antenna.radiowaves.left.and.right")
                             .font(.largeTitle).foregroundStyle(.orange)
-                        Text(radio.live?.host ?? radio.selected).font(.title.bold())
+                        Text(radio.live?.host ?? radio.stationName).font(.title.bold())
                         Text(radio.message).foregroundStyle(.secondary)
                         Button {
                             if radio.active { radio.stop() } else { radio.play() }
@@ -25,21 +25,26 @@ struct ContentView: View {
                         .disabled(radio.live == nil && radio.stations[radio.selected] == nil)
                     }.padding(.vertical, 12)
                 }
-                Section("Станции") {
-                    if let url = URL(string: stream), url.host != nil {
+                if let url = URL(string: stream), url.host != nil {
+                    Section("Интернет-радио") {
                         Button(url.host ?? stream) { radio.live = url; radio.play() }
                     }
-                    ForEach(radio.stations.keys.sorted(), id: \.self) { name in
-                        Button {
-                            radio.live = nil
-                            radio.selected = name
-                            radio.play()
-                        } label: {
-                            HStack {
-                                Text(name).foregroundStyle(.primary)
-                                Spacer()
-                                if radio.live == nil && radio.selected == name {
-                                    Image(systemName: "waveform").foregroundStyle(.orange)
+                }
+                ForEach(Set(radio.stations.values.map(\.collection)).sorted(), id: \.self) { collection in
+                    Section(collection) {
+                        let keys = radio.stations.keys.filter { radio.stations[$0]?.collection == collection }
+                        ForEach(keys.sorted { radio.stations[$0]!.name < radio.stations[$1]!.name }, id: \.self) { name in
+                            Button {
+                                radio.live = nil
+                                radio.selected = name
+                                radio.play()
+                            } label: {
+                                HStack {
+                                    Text(radio.stations[name]?.name ?? "").foregroundStyle(.primary)
+                                    Spacer()
+                                    if radio.live == nil && radio.selected == name {
+                                        Image(systemName: "waveform").foregroundStyle(.orange)
+                                    }
                                 }
                             }
                         }
@@ -60,7 +65,7 @@ struct ContentView: View {
                             showSource = false
                             Task { await radio.load() }
                         }
-                        Section("Адрес потока или папки экспорта") {
+                        Section("Адрес потока или папки с rpf_radio.json") {
                             TextField("https://", text: $address).keyboardType(.URL)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                             if let url = URL(string: address), url.scheme == "https", url.host != nil {
@@ -90,7 +95,7 @@ private struct GuideView: View {
     @State private var rows: [GuideEntry] = []
 
     private var text: String {
-        let heading = GuideEntry.heading(station: radio.selected, date: date)
+        let heading = GuideEntry.heading(station: radio.stationName, date: date)
         return ([heading] + rows.map(\.text)).joined(separator: "\n")
     }
 
@@ -128,7 +133,7 @@ private struct GuideView: View {
                 }
             }
         }
-        .navigationTitle(radio.selected)
+        .navigationTitle(radio.stationName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ShareLink(item: text) }
     }

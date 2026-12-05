@@ -16,7 +16,7 @@ final class ProgrammeTests: XCTestCase {
     }
 
     func testRulesCanForbidAdsEvenWhenFilesExist() throws {
-        let radio = try station(#"{"table":{"":[["music",[1]]],"music":[["music",[1]]]},"history":{"music":2}}"#)
+        let radio = try station(#"{"table":{"first":[{"to":"music","weights":[1]}],"music":[{"to":"music","weights":[1]}]},"history":{"music":2}}"#)
         let slots = radio.schedule(name: "No ads", day: 20791)
         XCTAssertTrue(slots.count > 3)
         for i in 2..<slots.count {
@@ -26,19 +26,19 @@ final class ProgrammeTests: XCTestCase {
     }
 
     func testOneSponsorAndThreeSpotBreak() throws {
-        let radio = try station(#"{"table":{"":[["music",[1]]],"music":[["advert",[1]]],"advert":[["advert",[["c","advert",[1,1,0]]]],["music",[["c","advert",[0,0,1]]]]]},"history":{}}"#)
+        let radio = try station(#"{"table":{"first":[{"to":"music","weights":[1]}],"music":[{"to":"advert","weights":[1]}],"advert":[{"to":"advert","weights":[["runLength","advert",[1,1,0]]]},{"to":"music","weights":[["runLength","advert",[0,0,1]]]}]},"history":{}}"#)
         let slots = radio.schedule(name: "Sponsored", day: 20791)
         XCTAssertEqual(slots.prefix(5).map(\.category), [.music, .advert, .advert, .advert, .music])
         XCTAssertEqual(Set(slots.filter { $0.category == .advert }.map(\.clip.title)), ["Sponsor"])
     }
 
     func testNewsLeadUsesOutroWindowAndLeavesNextStartIntact() throws {
-        var radio = try station(#"{"table":{"":[["music",[1]]],"music":[["news",[1]]],"news":[["music",[1]]]},"history":{}}"#)
+        var radio = try station(#"{"table":{"first":[{"to":"music","weights":[1]}],"music":[{"to":"news","weights":[1]}],"news":[{"to":"music","weights":[1]}]},"history":{}}"#)
         var songClip = song("Song")
         songClip.outro = 180..<195
         radio.pools["music"] = [songClip]
         radio.pools["news"] = [song("News")]
-        radio.voices["dj_to_news"] = [song("Lead", seconds: 5), song("Too long", seconds: 16)]
+        radio.voices["before:news"] = [song("Lead", seconds: 5), song("Too long", seconds: 16)]
         let slots = radio.schedule(name: "FM", day: 20791)
         let indices = slots.indices.filter { slots[$0].closingVoice != nil }
         XCTAssertFalse(indices.isEmpty)

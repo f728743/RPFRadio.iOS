@@ -23,8 +23,6 @@ final class CoverageTests: XCTestCase {
         let name = "Back Country Radio"
         let stations = try await Library.load(root)
         let station = try XCTUnwrap(stations[name])
-        let manifest = try JSONDecoder().decode(Library.Manifest.self, from: Data(contentsOf: root.appendingPathComponent("export_manifest.json")))
-        let catalog = try JSONDecoder().decode(Library.Catalog.self, from: Data(contentsOf: root.appendingPathComponent("metadata/catalog.json")))
         var seen = Set<String>()
         var firstDaySeen = Set<String>()
         for day in firstDay..<firstDay + 30 {
@@ -40,7 +38,7 @@ final class CoverageTests: XCTestCase {
                 }
                 if slot.bed != nil { XCTAssertTrue(slot.clip.acceptsBed) }
                 if let context = slot.context {
-                    let announcements = StationContext.announcements(at: Date(timeIntervalSince1970: Double(day)*86400 + slot.start))
+                    let announcements = StationContext.announcements(at: Date(timeIntervalSince1970: Double(day)*86400 + slot.start), zone: station.zone, settings: station.settings)
                     XCTAssertTrue(announcements.contains { $0.context == context && station.voices[$0.key]?.contains(where: { $0.url == slot.clip.url }) == true })
                 }
             }
@@ -53,13 +51,15 @@ final class CoverageTests: XCTestCase {
             }
         }
         var groups: [String: Set<String>] = [:]
-        for (id, file) in manifest.items where file.status == "exported" {
-            guard let path = file.relative_file, path.hasPrefix("core.radiostation.back_country_radio/") else { continue }
-            let category = catalog.streams[id]?.memberships.first { $0.station == name }?.category ?? "unknown"
-            let key = file.wave_name?.hasPrefix("dj_weather_") == true ? "dj_weather" :
-                file.wave_name?.hasPrefix("dj_tod_") == true ? "dj_tod" : category
-            groups[key, default: []].insert(path)
+        for (pool, clips) in station.pools.merging(station.voices, uniquingKeysWith: +) {
+            let prefix = String(pool.prefix { $0 != ":" })
+            for clip in clips {
+                if let path = clip.relativePath, path.hasPrefix("core.radiostation.back_country_radio/") {
+                    groups[prefix, default: []].insert(path)
+                }
+            }
         }
+        XCTAssertEqual(groups.values.reduce(into: Set<String>()) { $0.formUnion($1) }.count, 233)
         for key in groups.keys.sorted() {
             let files = groups[key]!
             print("COVERAGE | \(key) | \(files.count) | \(files.intersection(firstDaySeen).count) | \(files.intersection(seen).count) |")

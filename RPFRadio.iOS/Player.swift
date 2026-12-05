@@ -4,7 +4,10 @@ import Observation
 
 @Observable final class Player {
     var stations: [String: Station] = [:]
-    var selected = "Flash FM"
+    var selected = ""
+    var stationName: String { stations[selected]?.name ?? "Выберите станцию" }
+    private var sources: [URL: [String:Station]] = [:]
+    private var loadID = UUID()
     var message = ""
     var active = false
     var live: URL?
@@ -16,27 +19,40 @@ import Observation
     func load(_ remote: URL? = nil) async {
         stop()
         message = "Читаю медиатеку…"
-        do {
-            let root: URL
-            if let remote { root = remote }
-            else {
-                let folder = URL.applicationSupportDirectory.appending(path: "RPFRadio/Libraries")
-                let releases = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles)
-                func modified(_ url: URL) -> Date {
-                    (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                }
-                guard let latest = releases.max(by: { modified($0) < modified($1) }) else { throw CocoaError(.fileNoSuchFile) }
-                root = latest
+        let request = UUID()
+        loadID = request
+        let folder = URL.applicationSupportDirectory.appending(path: "RPFRadio/Libraries")
+        let roots: [URL]
+        if let remote {
+            roots = [remote]
+        } else {
+            let folders = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil,
+                                                                         options: .skipsHiddenFiles)) ?? []
+            roots = folders.filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent("rpf_radio.json").path) }
+        }
+        var loaded = sources
+        if remote == nil { loaded = loaded.filter { !$0.key.isFileURL } }
+        var failures: [String] = []
+        for root in roots {
+            do {
+                loaded[root] = try await Task.detached { try await Library.load(root) }.value
+            } catch {
+                failures.append(root.lastPathComponent + " · " + error.localizedDescription)
             }
-            let loaded = try await Task.detached { try await Library.load(root) }.value
-            guard !loaded.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-            stop()
-            stations = loaded
-            cache.removeAll()
-            selected = loaded["Flash FM"] == nil ? loaded.keys.sorted()[0] : "Flash FM"
-            live = nil
-            message = "Станций: \(loaded.count)"
-        } catch { message = "Медиатека недоступна. \(error.localizedDescription)" }
+        }
+        guard request == loadID else { return }
+        stop()
+        sources = loaded
+        stations.removeAll()
+        for (root, library) in loaded {
+            for (name, station) in library {
+                stations[root.absoluteString + "#" + name] = station
+            }
+        }
+        cache.removeAll()
+        if stations[selected] == nil { selected = stations.keys.sorted().first ?? "" }
+        live = nil
+        message = failures.first ?? (stations.isEmpty ? "Добавьте библиотеку с rpf_radio.json" : "Станций: \(stations.count)")
     }
 
     func stop() {
@@ -52,7 +68,7 @@ import Observation
         #if DEBUG
         if live == nil, stations[selected] != nil {
             let now = BroadcastClock.now()
-            print(GuideEntry.heading(station: selected, date: now))
+            print(GuideEntry.heading(station: stationName, date: now))
             for entry in GuideEntry.entries(for: now, schedule: schedule(day:)) {
                 print(entry.text)
             }
@@ -125,7 +141,7 @@ import Observation
     func schedule(day: Int) -> [Slot] {
         let key = "\(day)/\(selected)"
         if let slots = cache[key] { return slots }
-        let slots = stations[selected]?.schedule(name: selected, day: day) ?? []
+        let slots = stations[selected]?.schedule(name: stationName, day: day) ?? []
         cache[key] = slots
         return slots
     }
@@ -142,7 +158,10 @@ import Observation
                   let output = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
             else { throw CocoaError(.fileReadCorruptFile) }
             let range = try await source.load(.timeRange)
-            try output.insertTimeRange(CMTimeRange(start: range.start, duration: min(range.duration, time(limit))), of: source, at: time(start))
+            let offset = time(clip.sourceStart)
+            guard range.duration > offset else { throw CocoaError(.fileReadCorruptFile) }
+            let slice = CMTimeRange(start: range.start + offset, duration: min(range.duration - offset, time(limit)))
+            try output.insertTimeRange(slice, of: source, at: time(start))
             return output
         }
         let music = try await add(slot.clip, at: 0, limit: duration)
