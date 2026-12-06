@@ -30,7 +30,7 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
             if kind == "sequenceEnd" {
                 var weights = try fields.nestedUnkeyedContainer()
                 self = try .sequenceEnd(category, finished: weights.decode(Double.self),
-                                       continuing: weights.decode(Double.self))
+                                        continuing: weights.decode(Double.self))
                 guard weights.isAtEnd else {
                     throw DecodingError.dataCorruptedError(in: weights, debugDescription: "Expected two weights")
                 }
@@ -138,7 +138,9 @@ nonisolated struct ClipRotation {
             index = (index + 1) % bag.count
         }
         let clip = bag.remove(at: index)
-        if !bag.isEmpty { bags[kind] = bag }
+        if !bag.isEmpty {
+            bags[kind] = bag
+        }
         return clip
     }
 

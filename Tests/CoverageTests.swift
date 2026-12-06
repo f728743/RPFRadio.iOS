@@ -36,7 +36,9 @@ final class CoverageTests: XCTestCase {
                         missing.remove(bed.url)
                     }
                 }
-                if missing.isEmpty { break }
+                if missing.isEmpty {
+                    break
+                }
             }
             XCTAssertTrue(missing.isEmpty, "\(name) missing beds: \(missing)")
         }

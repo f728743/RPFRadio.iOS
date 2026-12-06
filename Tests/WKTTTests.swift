@@ -17,7 +17,7 @@ final class WKTTTests: XCTestCase {
         XCTAssertEqual(parts.map(\.count), [8, 2, 6, 2])
         let slots = radio.schedule(name: name, day: 20791)
         let shows = slots.filter { episodes.contains($0.category.catalogKey) }
-        let cycle = parts.flatMap { $0 }.map(\.url)
+        let cycle = parts.flatMap(\.self).map(\.url)
         XCTAssertGreaterThan(shows.count, cycle.count)
         for (index, slot) in shows.enumerated() {
             XCTAssertEqual(slot.clip.url, cycle[index % cycle.count])
@@ -27,14 +27,24 @@ final class WKTTTests: XCTestCase {
         var expected: [String] = []
         let breaks = ["F0D8C562", "30E5299E", "CE79C365", "C1006F1E"]
         for (index, episode) in episodes.enumerated() {
-            if index == 1 { expected.append("6ECCBD4A") }
-            if index == 3 { expected.append("734A206C") }
+            if index == 1 {
+                expected.append("6ECCBD4A")
+            }
+            if index == 3 {
+                expected.append("734A206C")
+            }
             for part in parts[index].indices {
-                if part > 0 { expected.append(breaks[index]) }
+                if part > 0 {
+                    expected.append(breaks[index])
+                }
                 expected.append(episode)
             }
-            if index == 1 { expected.append("6B80E477") }
-            if index == 3 { expected.append("70F6285A") }
+            if index == 1 {
+                expected.append("6B80E477")
+            }
+            if index == 3 {
+                expected.append("70F6285A")
+            }
         }
         let relevant = Set(expected)
         let categories = slots.drop(while: { $0.category.catalogKey != episodes[0] })

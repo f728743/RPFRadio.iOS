@@ -36,7 +36,9 @@ nonisolated struct Clip: Sendable {
     var sourceStart = 0.0
     var linked: Set<String> = []
 
-    var guideName: String { guideLabel ?? url.lastPathComponent }
+    var guideName: String {
+        guideLabel ?? url.lastPathComponent
+    }
 }
 
 nonisolated struct Station: Sendable {
