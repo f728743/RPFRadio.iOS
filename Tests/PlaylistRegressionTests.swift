@@ -58,10 +58,18 @@ final class PlaylistRegressionTests: XCTestCase {
             throw XCTSkip("Set RPF_LIBRARY to the reference GTA VI export")
         }
         let stations = try await Library.load(URL(fileURLWithPath: path))
-        let reference = try XCTUnwrap([
-            24: "a35d5bde8037b07a5d94b3ff6cbebd27c61d0e127bae5c6cf943172e657c31f2",
-            38: "ad11b6f473b143c274bc6dfb1941b14ee99a76fa057228f00536cbb5249e96e4",
-        ][stations.count], "Unexpected source count: \(stations.count)")
+        let reference: String
+        switch (stations.count, stations["Flash FM"]?.pools["ident"]?.count) {
+        case (24, nil):
+            reference = "a35d5bde8037b07a5d94b3ff6cbebd27c61d0e127bae5c6cf943172e657c31f2"
+        case (38, nil):
+            reference = "ad11b6f473b143c274bc6dfb1941b14ee99a76fa057228f00536cbb5249e96e4"
+        case (38, 33):
+            reference = "49e3bcf5982e8cdbf63399c7c01ac3f9e1c70cb9e982b936864fff2fec730a86"
+        default:
+            XCTFail("Unexpected GTA VI reference catalogue")
+            return
+        }
         let rows = stations.keys.sorted().map { name in
             name + "|" + fingerprint(stations[name]?.schedule(name: name, day: day) ?? [])
         }
