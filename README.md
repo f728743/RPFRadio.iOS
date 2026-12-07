@@ -64,3 +64,4 @@ swift test --filter ProgrammeTests.testSequentialEpisodesResumeAfterAdsAndWrapIn
 - [Расчёт эфира на примере Back Country Radio](docs/playlist-generation.md)
 - [Происхождение правил](docs/rule-origins.md)
 - [Контрольный отчёт по станциям](docs/station-report.md)
+- [Текущий инвентарь источников GTA VI](docs/station-inventory.md)

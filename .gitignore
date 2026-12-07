@@ -16,3 +16,6 @@ DerivedData/
 
 # Swift Package Manager
 .build/
+
+# Python audit scripts
+__pycache__/
