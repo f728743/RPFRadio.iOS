@@ -8,9 +8,7 @@ RPFRadio.iOS нужен для прослушивания и оценки рад
 
 ## Задачи по убыванию приоритета
 
-- [x] [Проверь полноту списка станций, подкастов и состава эфира.](docs/requests/station-inventory.md) [Отчёт](docs/station-inventory-report.md)
 - [ ] [Проверь естественность суточного эфира каждой станции.](docs/requests/broadcast-review.md)
-- [x] ~~[Обозначь типы станций и подкастов в rpf_radio.json.](docs/requests/station-types.md)~~
 
 ## Периодическая сверка
 
