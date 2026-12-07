@@ -59,13 +59,16 @@ final class PlaylistRegressionTests: XCTestCase {
         }
         let stations = try await Library.load(URL(fileURLWithPath: path))
         let reference: String
-        switch (stations.count, stations["Flash FM"]?.pools["ident"]?.count) {
-        case (24, nil):
-            reference = "a35d5bde8037b07a5d94b3ff6cbebd27c61d0e127bae5c6cf943172e657c31f2"
-        case (38, nil):
-            reference = "ad11b6f473b143c274bc6dfb1941b14ee99a76fa057228f00536cbb5249e96e4"
-        case (38, 33):
-            reference = "49e3bcf5982e8cdbf63399c7c01ac3f9e1c70cb9e982b936864fff2fec730a86"
+        let hasDailyRapShowRotation = stations["Vice City Rap Radio"]?.rules?.sequentialDayRotation?["segment"] != nil
+        switch (stations.count, stations["Flash FM"]?.pools["ident"]?.count, hasDailyRapShowRotation) {
+        case (24, nil, false):
+            reference = "685d3f9313d7291a01217c10229c00155108f5ac51fdcec5ae9c16957f5b1e3c"
+        case (38, nil, false):
+            reference = "012c208c2f3f01e5c68768347a0106db25c5fe71f5655a7e039e1d777f09657a"
+        case (38, 33, false):
+            reference = "2ccb576e6e11065f784e1f49069a5921231497e68ab52e8194729c60e687bb14"
+        case (38, 33, true):
+            reference = "01fbe587e2cb815121f71d67309636f8ce8ca65d77355a03009ee983d555ec2f"
         default:
             XCTFail("Unexpected GTA VI reference catalogue")
             return

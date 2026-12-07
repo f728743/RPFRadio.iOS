@@ -68,22 +68,52 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
         }
     }
 
+    struct SequentialDayRotation: Decodable, Sendable {
+        let anchorDay: Int
+        let step: Int
+
+        func firstIndex(day: Int, poolSize: Int) -> Int {
+            let days = day % poolSize - anchorDay % poolSize
+            let offset = days * (step % poolSize)
+            return ((offset % poolSize) + poolSize) % poolSize
+        }
+    }
+
     let fallback: CategoryID?
     let table: [CategoryID: [Transition]]
     let history: [CategoryID: Int]
     let sequential: Set<CategoryID>?
+    let sequentialDayRotation: [CategoryID: SequentialDayRotation]?
+
+    private func leadsToAdvert(_ category: CategoryID) -> Bool {
+        guard category != "advert", let successors = table[category], successors.count == 1,
+              let transition = successors.first, transition.category == "advert"
+        else { return false }
+        return transition.factors.allSatisfy {
+            if case let .constant(weight) = $0 { return weight > 0 }
+            return false
+        }
+    }
 
     func choose(after last: (category: CategoryID, run: Int), time: Double, hour: Double,
                 ended: [CategoryID: Double], rotation: ClipRotation, pools: [CategoryID: [Clip]],
                 adGap: Double, random: inout RandomStream) -> CategoryID {
         let (previous, run) = last
+        let adBreakAllowed = ended["advert"].map { time - $0 >= adGap } ?? true
         for key in [previous, "first"] {
             var choices: [(category: CategoryID, upper: Double)] = []
             var sum = 0.0
-            for row in table[key] ?? [] where pools[row.category]?.isEmpty == false {
-                if row.category == "advert", previous != "advert",
-                   let lastBreak = ended["advert"], time - lastBreak < adGap {
+            for row in table[key] ?? [] {
+                guard let pool = pools[row.category], !pool.isEmpty else { continue }
+                if row.category == "advert", previous != "advert", !adBreakAllowed {
                     continue
+                }
+                // A lead-in commits to a new break. Apply the cooldown before drawing it,
+                // and leave time for the ad to start before the daily schedule resets.
+                if leadsToAdvert(row.category) {
+                    guard adBreakAllowed, pools["advert"]?.isEmpty == false,
+                          pool.allSatisfy({ time + $0.duration < 86400 })
+                    else { continue }
                 }
                 let weight = row.factors.reduce(1.0) { product, factor in
                     product * max(0, factor.value(previous: previous, run: run, time: time, hour: hour,
@@ -106,13 +136,15 @@ nonisolated struct ProgrammeRules: Decodable, Sendable {
 nonisolated struct ClipRotation {
     private let sequential: Set<CategoryID>
     private let history: [CategoryID: Int]
+    private let firstPart: [CategoryID: Int]
     private var nextPart: [CategoryID: Int] = [:]
     private var bags: [CategoryID: [Clip]] = [:]
     private var recent: [CategoryID: [URL]] = [:]
 
-    init(rules: ProgrammeRules?) {
+    init(rules: ProgrammeRules?, firstPart: [CategoryID: Int] = [:]) {
         sequential = rules?.sequential ?? []
         history = rules?.history ?? [:]
+        self.firstPart = firstPart
     }
 
     func finished(_ category: CategoryID) -> Bool {
@@ -122,7 +154,7 @@ nonisolated struct ClipRotation {
 
     mutating func nextClip(_ kind: CategoryID, pool: [Clip], previous: URL?, random: inout RandomStream) -> Clip {
         if sequential.contains(kind) {
-            let index = nextPart[kind, default: 0]
+            let index = nextPart[kind] ?? firstPart[kind] ?? 0
             nextPart[kind] = (index + 1) % pool.count
             return pool[index]
         }

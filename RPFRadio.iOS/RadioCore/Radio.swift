@@ -219,7 +219,12 @@ nonisolated extension Station {
         var rotation = VoiceRotation()
         var presentation = RandomStream(state: seed ^ 0x424544)
         var lastContext = -settings.announcementGap
-        var clips = ClipRotation(rules: rules)
+        let firstPart = (rules?.sequentialDayRotation ?? [:]).reduce(into: [CategoryID: Int]()) { offsets, entry in
+            let (category, rotation) = entry
+            guard let count = pools[category]?.count, count > 0 else { return }
+            offsets[category] = rotation.firstIndex(day: day, poolSize: count)
+        }
+        var clips = ClipRotation(rules: rules, firstPart: firstPart)
         var result: [Slot] = []
         var time = 0.0
         var previous = "first"

@@ -21,6 +21,30 @@ final class ProgrammeTests: XCTestCase {
         return station
     }
 
+    func testDailyRotationAdvancesTheInitialPartAndWraps() throws {
+        var radio = try station(#"""
+        {
+          "table": {
+            "first": [{"to": "segment", "weights": [1]}],
+            "segment": [{"to": "ident", "weights": [1]}],
+            "ident": [{"to": "segment", "weights": [1]}]
+          },
+          "sequential": ["segment"],
+          "sequentialDayRotation": {"segment": {"anchorDay": 20791, "step": 2}},
+          "history": {}
+        }
+        """#)
+        radio.pools["segment"] = ["A", "B", "C", "D", "E"].map { song($0) }
+        radio.pools["ident"] = [song("Ident", seconds: 5)]
+        let expected = ["D", "A", "C", "E", "B", "D", "A"]
+        for (index, first) in expected.enumerated() {
+            let slots = radio.schedule(name: "Morning show", day: 20790 + index)
+            XCTAssertEqual(slots.first?.clip.title, first)
+            XCTAssertEqual(slots.prefix(6).map(\.category.catalogKey),
+                           ["segment", "ident", "segment", "ident", "segment", "ident"])
+        }
+    }
+
     func testSequenceEndSelectsExitOnlyAfterLastPart() throws {
         var radio = try station(#"""
         {
@@ -161,6 +185,46 @@ final class ProgrammeTests: XCTestCase {
         let slots = radio.schedule(name: "Sponsored", day: 20791)
         XCTAssertEqual(slots.prefix(5).map(\.category), [.music, .advert, .advert, .advert, .music])
         XCTAssertEqual(Set(slots.filter { $0.category == .advert }.map(\.clip.title)), ["Sponsor"])
+    }
+
+    func testAdvertLeadInWaitsForBreakAndStartsItAtTheGapBoundary() throws {
+        var radio = try station(#"""
+        {
+          "table": {
+            "first": [{"to": "music", "weights": [1]}],
+            "music": [{"to": "8002A72F", "weights": [1]}],
+            "8002A72F": [{"to": "advert", "weights": [1]}],
+            "advert": [
+              {"to": "advert", "weights": [["runLength", "advert", [1, 0]]]},
+              {"to": "music", "weights": [["runLength", "advert", [0, 1]]]}
+            ]
+          },
+          "history": {}
+        }
+        """#)
+        radio.settings.adGap = 400
+        radio.pools["8002A72F"] = [song("Break ident", seconds: 5)]
+        let slots = radio.schedule(name: "VCFM", day: 20791)
+        XCTAssertEqual(
+            slots.prefix(9).map(\.category.catalogKey),
+            ["music", "8002A72F", "advert", "advert", "music", "music", "8002A72F", "advert", "advert"],
+        )
+        let firstBreakEnd = slots[3].start + slots[3].clip.duration
+        XCTAssertEqual(slots[6].start - firstBreakEnd, 400)
+        for index in slots.indices where slots[index].category.catalogKey == "8002A72F" {
+            XCTAssertLessThan(index + 1, slots.count)
+            XCTAssertEqual(slots.dropFirst(index + 1).first?.category, .advert)
+        }
+
+        let rules = try XCTUnwrap(radio.rules)
+        var random = RandomStream(state: 1)
+        let atMidnight = rules.choose(after: ("music", 1), time: 86395, hour: 23.5,
+                                      ended: [:], rotation: ClipRotation(rules: rules),
+                                      pools: radio.pools, adGap: radio.settings.adGap, random: &random)
+        XCTAssertEqual(atMidnight, "music")
+
+        radio.pools.removeValue(forKey: "advert")
+        XCTAssertTrue(radio.schedule(name: "VCFM", day: 20791).allSatisfy { $0.category == .music })
     }
 
     func testNewsLeadUsesOutroWindowAndLeavesNextStartIntact() throws {
