@@ -14,7 +14,16 @@ private actor PlaybackSession {
 @Observable final class Player {
     private let session = PlaybackSession()
     var stations: [String: Station] = [:]
-    var selected = ""
+    var selected = "" {
+        didSet {
+            if oldValue != selected {
+                episodeIndex = nil
+            }
+        }
+    }
+
+    private(set) var episodeIndex: Int?
+    private(set) var episodeTime = 0.0
     var stationName: String {
         stations[selected]?.name ?? "Select a Station"
     }
@@ -27,7 +36,8 @@ private actor PlaybackSession {
     private let queue = AVQueuePlayer()
     private var task: Task<Void, Never>?
     private var cache: [String: [Slot]] = [:]
-    private var titles: [ObjectIdentifier: String] = [:]
+    private var queuedClips: [ObjectIdentifier: Clip] = [:]
+    private var episodePlayback: (key: String, item: AVPlayerItem)?
 
     func load(_ remote: URL? = nil) async {
         stop()
@@ -67,7 +77,11 @@ private actor PlaybackSession {
         }
         cache.removeAll()
         if stations[selected] == nil {
-            selected = stations.keys.sorted().first ?? ""
+            let keys = stations.keys.sorted()
+            selected = keys.first { stations[$0]?.episodes.isEmpty == true } ?? keys.first ?? ""
+        }
+        if let index = episodeIndex, stations[selected]?.episodes.indices.contains(index) != true {
+            episodeIndex = nil
         }
         live = nil
         message = failures
@@ -75,15 +89,27 @@ private actor PlaybackSession {
     }
 
     func stop() {
+        saveEpisodePosition()
+        episodePlayback = nil
         task?.cancel()
         queue.pause()
         queue.removeAllItems()
-        titles.removeAll()
+        queuedClips.removeAll()
         active = false
     }
 
     func play() {
         stop()
+        if live == nil, let station = stations[selected], !station.episodes.isEmpty {
+            guard let index = episodeIndex, station.episodes.indices.contains(index) else { return }
+            playEpisode(station.episodes[index], key: episodeKey(station: selected, clip: station.episodes[index]))
+            return
+        }
+        playBroadcast()
+    }
+
+    private func playBroadcast() {
+        queue.actionAtItemEnd = .advance
         #if DEBUG
             if live == nil, stations[selected] != nil {
                 let now = BroadcastClock.now()
@@ -136,7 +162,7 @@ private actor PlaybackSession {
                             continue
                         }
                         nextSlot = position.next(in: slots)
-                        titles[ObjectIdentifier(item)] = slot.clip.title
+                        queuedClips[ObjectIdentifier(item)] = slot.clip
                         queue.insert(item, after: nil)
                         if tuning {
                             let offset = BroadcastClock.now().timeIntervalSince1970 - start
@@ -147,9 +173,11 @@ private actor PlaybackSession {
                     }
                     if let current = queue.currentItem {
                         let ids = Set(queue.items().map(ObjectIdentifier.init))
-                        titles = titles.filter { ids.contains($0.key) }
+                        queuedClips = queuedClips.filter { ids.contains($0.key) }
+                        let clip = queuedClips[ObjectIdentifier(current)]
+                        let title = clip?.chapter(at: current.currentTime().seconds)?.label ?? clip?.title
                         message = queue.timeControlStatus == .waitingToPlayAtSpecifiedRate ? "Buffering…" :
-                            titles[ObjectIdentifier(current)] ?? live?.host ?? ""
+                            title ?? live?.host ?? ""
                     } else if live != nil {
                         throw URLError(.networkConnectionLost)
                     }
@@ -222,5 +250,93 @@ private actor PlaybackSession {
         let item = AVPlayerItem(asset: composition)
         item.audioMix = mix
         return item
+    }
+}
+
+extension Player {
+    func selectEpisode(station: String, index: Int) {
+        if live == nil, selected == station, episodeIndex == index, active {
+            stop()
+            return
+        }
+        live = nil
+        selected = station
+        episodeIndex = index
+        play()
+    }
+
+    func episodePosition(station: String, index: Int, clip: Clip) -> Double {
+        if selected == station, episodeIndex == index, active {
+            return episodeTime
+        }
+        return UserDefaults.standard.double(forKey: episodeKey(station: station, clip: clip))
+    }
+
+    func saveEpisodePosition() {
+        guard let playback = episodePlayback else { return }
+        let seconds = playback.item.currentTime().seconds
+        guard seconds.isFinite, seconds > 0 else { return }
+        let duration = playback.item.duration.seconds
+        if duration.isFinite, seconds >= duration - 0.05 {
+            UserDefaults.standard.removeObject(forKey: playback.key)
+        } else {
+            UserDefaults.standard.set(seconds, forKey: playback.key)
+        }
+    }
+
+    private func episodeKey(station: String, clip: Clip) -> String {
+        "RPFRadio.episodePosition." + station + "/" + clip.url.absoluteString
+    }
+
+    private func playEpisode(_ clip: Clip, key: String) {
+        let saved = UserDefaults.standard.double(forKey: key)
+        episodeTime = (0 ..< clip.duration).contains(saved) ? saved : 0
+        active = true
+        message = clip.title
+        queue.actionAtItemEnd = .pause
+        task = Task {
+            do {
+                try await session.activate()
+                try Task.checkCancellation()
+                let item = try await compose(Slot(start: 0, clip: clip, voice: nil), duration: clip.duration)
+                try Task.checkCancellation()
+                queue.insert(item, after: nil)
+                if episodeTime > 0 {
+                    await queue.seek(to: time(episodeTime), toleranceBefore: .zero, toleranceAfter: .zero)
+                    try Task.checkCancellation()
+                }
+                episodePlayback = (key, item)
+                queue.play()
+                var savedAt = episodeTime
+                while !Task.isCancelled {
+                    if let error = item.error ?? queue.error {
+                        throw error
+                    }
+                    let seconds = item.currentTime().seconds
+                    let duration = item.duration.seconds
+                    if duration.isFinite, duration > 0, seconds >= duration - 0.05,
+                       queue.timeControlStatus == .paused {
+                        episodePlayback = nil
+                        UserDefaults.standard.removeObject(forKey: key)
+                        stop()
+                        message = "Finished · " + clip.title
+                        return
+                    }
+                    if seconds.isFinite {
+                        episodeTime = seconds
+                        if seconds - savedAt >= 5 {
+                            saveEpisodePosition()
+                            savedAt = seconds
+                        }
+                    }
+                    message = queue.timeControlStatus == .waitingToPlayAtSpecifiedRate ? "Buffering…" : clip.title
+                    try await Task.sleep(for: .milliseconds(350))
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                stop()
+                message = error.localizedDescription
+            }
+        }
     }
 }

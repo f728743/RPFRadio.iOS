@@ -1,10 +1,15 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var radio = Player()
     @State private var address = ""
     @State private var showSource = false
     @AppStorage("stream") private var stream = ""
+
+    private var broadcasts: [String: Station] {
+        radio.stations.filter { $0.value.episodes.isEmpty }
+    }
 
     var body: some View {
         NavigationStack {
@@ -29,7 +34,7 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 6)
                         }
                         .buttonStyle(.borderedProminent).tint(.orange)
-                        .disabled(radio.live == nil && radio.stations[radio.selected] == nil)
+                        .disabled(radio.live == nil && broadcasts[radio.selected] == nil && radio.episodeIndex == nil)
                     }.padding(.vertical, 12)
                 }
                 if let url = URL(string: stream), url.host != nil {
@@ -37,9 +42,9 @@ struct ContentView: View {
                         Button(url.host ?? stream) { radio.live = url; radio.play() }
                     }
                 }
-                ForEach(Set(radio.stations.values.map(\.collection)).sorted(), id: \.self) { collection in
+                ForEach(Set(broadcasts.values.map(\.collection)).sorted(), id: \.self) { collection in
                     Section(collection) {
-                        let keys = radio.stations.keys.filter { radio.stations[$0]?.collection == collection }
+                        let keys = broadcasts.keys.filter { broadcasts[$0]?.collection == collection }
                         ForEach(keys.sorted { radio.stations[$0]!.name < radio.stations[$1]!.name },
                                 id: \.self) { name in
                             Button {
@@ -58,10 +63,21 @@ struct ContentView: View {
                         }
                     }
                 }
+                let podcasts = radio.stations.filter { !$0.value.episodes.isEmpty }
+                if !podcasts.isEmpty {
+                    Section("Podcasts") {
+                        ForEach(podcasts.keys.sorted(by: { (podcasts[$0]!.name, $0) < (podcasts[$1]!.name, $1) }),
+                                id: \.self) { key in
+                            if let podcast = podcasts[key] {
+                                NavigationLink(podcast.name) { PodcastView(radio: radio, key: key) }
+                            }
+                        }
+                    }
+                }
             }
             .navigationTitle("RPF Radio")
             .toolbar {
-                if radio.live == nil, radio.stations[radio.selected] != nil {
+                if radio.live == nil, radio.stations[radio.selected]?.episodes.isEmpty == true {
                     NavigationLink("Schedule") { GuideView(radio: radio) }
                 }
                 Button("Sources", systemImage: "plus") { showSource = true }
@@ -93,7 +109,54 @@ struct ContentView: View {
                 }
             }
             .task { await radio.load() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background {
+                    radio.saveEpisodePosition()
+                }
+            }
         }
+    }
+}
+
+private struct PodcastView: View {
+    let radio: Player
+    let key: String
+
+    var body: some View {
+        if let podcast = radio.stations[key] {
+            List {
+                ForEach(podcast.episodes.indices, id: \.self) { index in
+                    let clip = podcast.episodes[index]
+                    let current = radio.live == nil && radio.selected == key && radio.episodeIndex == index
+                    let playing = current && radio.active
+                    let position = radio.episodePosition(station: key, index: index, clip: clip)
+                    Button {
+                        radio.selectEpisode(station: key, index: index)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: playing ? "pause.fill" : "play.fill")
+                                .foregroundStyle(.orange)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(clip.title).foregroundStyle(.primary)
+                                Text(position > 0 ? "\(formatted(position)) / \(formatted(clip.duration))" :
+                                    formatted(clip.duration))
+                                    .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                                if current, radio.message != clip.title {
+                                    Text(radio.message).font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .accessibilityHint(playing ? "Pauses the episode" : "Plays the episode")
+                }
+            }
+            .navigationTitle(podcast.name)
+        }
+    }
+
+    private func formatted(_ seconds: Double) -> String {
+        Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
     }
 }
 

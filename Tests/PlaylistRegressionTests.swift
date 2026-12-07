@@ -55,16 +55,19 @@ final class PlaylistRegressionTests: XCTestCase {
 
     func testNamedExportMatchesReference() async throws {
         guard let path = ProcessInfo.processInfo.environment["RPF_LIBRARY"] else {
-            throw XCTSkip("Set RPF_LIBRARY to the 24-station reference library with WKTT and music beds")
+            throw XCTSkip("Set RPF_LIBRARY to the reference GTA VI export")
         }
         let stations = try await Library.load(URL(fileURLWithPath: path))
-        XCTAssertEqual(stations.count, 24)
+        let reference = try XCTUnwrap([
+            24: "a35d5bde8037b07a5d94b3ff6cbebd27c61d0e127bae5c6cf943172e657c31f2",
+            38: "ad11b6f473b143c274bc6dfb1941b14ee99a76fa057228f00536cbb5249e96e4",
+        ][stations.count], "Unexpected source count: \(stations.count)")
         let rows = stations.keys.sorted().map { name in
             name + "|" + fingerprint(stations[name]?.schedule(name: name, day: day) ?? [])
         }
         XCTAssertEqual(
             digest(rows.joined(separator: "\n")),
-            "a35d5bde8037b07a5d94b3ff6cbebd27c61d0e127bae5c6cf943172e657c31f2",
+            reference,
         )
     }
 

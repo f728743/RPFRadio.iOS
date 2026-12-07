@@ -227,6 +227,7 @@ final class ProgrammeTests: XCTestCase {
         print("|---|---:|---:|---|---:|---:|---:|---:|")
         for name in stations.keys.sorted() {
             let station = try XCTUnwrap(stations[name])
+            guard station.episodes.isEmpty else { continue }
             let slots = station.schedule(name: name, day: 20791)
             var blocks: [Int] = []
             var run = 0

@@ -23,6 +23,17 @@ nonisolated enum BroadcastClock {
 }
 
 nonisolated struct Clip: Sendable {
+    struct Chapter: Decodable, Sendable {
+        let start: Double
+        let trackId: Int
+        let title, artist: String?
+
+        var label: String {
+            let metadata = [artist, title].compactMap { $0 }.filter { !$0.isEmpty }
+            return metadata.isEmpty ? "Track \(trackId)" : metadata.joined(separator: " — ")
+        }
+    }
+
     let url: URL
     let title: String
     let duration: Double
@@ -35,6 +46,11 @@ nonisolated struct Clip: Sendable {
     var acceptsBed = false
     var sourceStart = 0.0
     var linked: Set<String> = []
+    var chapters: [Chapter] = []
+
+    func chapter(at position: Double) -> Chapter? {
+        chapters.last { $0.start <= sourceStart + position }
+    }
 
     var guideName: String {
         guideLabel ?? url.lastPathComponent
@@ -51,6 +67,7 @@ nonisolated struct Station: Sendable {
     var rules: ProgrammeRules?
     var pools: [CategoryID: [Clip]] = [:]
     var voices: [String: [Clip]] = [:]
+    var episodes: [Clip] = []
 }
 
 nonisolated struct Slot: Sendable {
@@ -182,6 +199,7 @@ nonisolated enum StationContext {
 
 nonisolated extension Station {
     func schedule(name: String, day: Int) -> [Slot] {
+        guard episodes.isEmpty else { return [] }
         let seed = SHA256.hash(data: Data("\(name)|\(day)".utf8)).prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         var random = RandomStream(state: seed)
         if let program {
@@ -354,8 +372,21 @@ nonisolated struct GuideEntry: Identifiable {
                     lines.append(clock.string(from: start) + "  Music Bed · " + bed.guideName)
                 }
                 let overlay = lines.isEmpty ? nil : lines.joined(separator: "\n    ")
-                rows.append(GuideEntry(id: start, main: prefix + clock.string(from: start) + "  " + slot.guideLabel,
+                let reference = max(0, interval.start.timeIntervalSince(start))
+                let currentChapter = slot.clip.chapter(at: reference)
+                let rowStart = start.addingTimeInterval(max(0, (currentChapter?.start ?? 0) - slot.clip.sourceStart))
+                let label = currentChapter?.label ?? slot.guideLabel
+                rows.append(GuideEntry(id: rowStart, main: prefix + clock.string(from: rowStart) + "  " + label,
                                        overlay: overlay))
+                let sourceStart = slot.clip.sourceStart
+                for chapter in slot.clip.chapters where chapter.start > sourceStart + reference
+                    && chapter.start - sourceStart < duration {
+                    let chapterStart = start.addingTimeInterval(chapter.start - sourceStart)
+                    guard chapterStart < interval.end else { break }
+                    let chapterPrefix = chapterStart < interval.start ? "yesterday " : ""
+                    rows.append(GuideEntry(id: chapterStart, main: chapterPrefix
+                            + clock.string(from: chapterStart) + "  " + chapter.label, overlay: nil))
+                }
             }
         }
         return rows

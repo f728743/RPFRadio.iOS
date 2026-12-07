@@ -49,6 +49,7 @@ final class InventoryCoverageTests: XCTestCase {
             "Station\tType\tRole\tPool size\tUnique used\tAirings",
         ]
         for (name, station) in stations.sorted(by: { $0.key < $1.key }) {
+            guard station.episodes.isEmpty else { continue }
             var coverage = Coverage()
             for day in days {
                 for slot in station.schedule(name: name, day: day) {
@@ -62,6 +63,31 @@ final class InventoryCoverageTests: XCTestCase {
             try (report.joined(separator: "\n") + "\n")
                 .write(to: URL(fileURLWithPath: output), atomically: true, encoding: .utf8)
         }
+    }
+
+    func testExpandedExportListsSourcesAndPreservesSetOrder() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RPF_LIBRARY"] else { throw XCTSkip("Set RPF_LIBRARY") }
+        let stations = try await Library.load(URL(fileURLWithPath: path))
+        guard stations["The Wipe Talk Radio"] != nil else { throw XCTSkip("Use the updated GTA VI export") }
+        let podcasts = stations.filter { !$0.value.episodes.isEmpty }.mapValues { $0.episodes.count }
+        XCTAssertEqual(podcasts, [
+            "Drunk Kings": 5, "Final Act": 4, "Fuck Marry Murder": 6,
+            "The Safe Trap": 3, "Vice City True Stories": 2,
+        ])
+        XCTAssertEqual(stations["Radio On-U (Tracks)"]?.pools["music"]?.count, 16)
+        XCTAssertEqual(stations["The Sniper Of La Perle (Tracks)"]?.pools["music"]?.count, 22)
+        XCTAssertEqual(stations["Worldwide FM"]?.pools["music"]?.count, 40)
+        XCTAssertEqual(stations["Worldwide FM (Mix)"]?.pools["mix"]?.first?.chapters.count, 41)
+        XCTAssertEqual(stations["The Vault Radio"]?.pools["music"]?.first?.chapters.count, 25)
+        XCTAssertEqual(stations["Jack of Hearts"]?.pools["set"]?.count, 1)
+        XCTAssertEqual(stations["The Vault (Club)"]?.pools["set"]?.count, 1)
+        XCTAssertEqual(stations["Clubmixes"]?.pools["set"]?.count, 1)
+        let vyb = try XCTUnwrap(stations["VYB"])
+        let set = try XCTUnwrap(vyb.pools["set"])
+        XCTAssertEqual(set.count, 4)
+        XCTAssertEqual(vyb.schedule(name: "VYB", day: 20791).prefix(8).map(\.clip.url),
+                       (set + set).map(\.url))
+        XCTAssertEqual(stations["Rusty Anchor Jukebox"]?.pools["music"]?.count, 5)
     }
 
     private func coverageRows(station: Station, name: String, coverage: Coverage) -> [String] {

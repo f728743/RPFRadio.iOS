@@ -68,6 +68,7 @@ nonisolated struct Library: Decodable {
         let bed: Bool?
         let start: Double?
         let linked: [String]?
+        let chapters: [Clip.Chapter]?
 
         func clip(root: URL) throws -> Clip {
             guard !path.isEmpty, !path.hasPrefix("/"), !path.split(separator: "/").contains(".."),
@@ -79,12 +80,17 @@ nonisolated struct Library: Decodable {
                 }
                 return pair[0] ..< pair[1]
             }
+            let offset = start ?? 0
+            let chapters = chapters ?? []
+            guard chapters.allSatisfy({ $0.start.isFinite && $0.start >= 0 }),
+                  zip(chapters, chapters.dropFirst()).allSatisfy({ $0.start < $1.start })
+            else { throw Library.invalid(path + " / chapters") }
             let url = root.appendingPathComponent(path)
             return try Clip(url: url, title: title ?? url.deletingPathExtension().lastPathComponent,
                             duration: duration, intro: window(intro), alias: alias ?? "", relativePath: path,
                             guideLabel: guideName, outro: window(outro), acceptsBed: bed ?? false,
-                            sourceStart: start ?? 0,
-                            linked: Set(linked ?? []))
+                            sourceStart: offset,
+                            linked: Set(linked ?? []), chapters: chapters)
         }
     }
 
@@ -111,6 +117,7 @@ nonisolated struct Library: Decodable {
         let pools: [CategoryID: Pool]?
         let voices: [String: [String]]?
         let shuffle: CategoryID?
+        let onDemand: CategoryID?
         let settings: BroadcastSettings.Overrides?
         let rules: ProgrammeRules?
         let graph: FragmentGraph?
@@ -164,13 +171,15 @@ nonisolated struct Library: Decodable {
                       .allSatisfy({ (0 ... 100).contains($0) }),
                   !settings.periods.isEmpty,
                   settings.periods.values.allSatisfy({ (0 ... 23).contains($0) }) else { throw invalid(name) }
-            let modes = [playlist.graph != nil, playlist.rules != nil, playlist.shuffle != nil]
+            let modes = [
+                playlist.graph != nil, playlist.rules != nil, playlist.shuffle != nil, playlist.onDemand != nil,
+            ]
             guard modes.filter(\.self).count == 1 else { throw invalid(name) }
             if let graph = playlist.graph {
                 station.program = try graph.compile(clips: clips, lists: library.lists ?? [:])
             } else {
                 station.rules = playlist.rules
-                station.shuffle = playlist.shuffle ?? playlist.rules?.fallback ?? "music"
+                station.shuffle = playlist.onDemand ?? playlist.shuffle ?? playlist.rules?.fallback ?? "music"
                 station.pools = try (playlist.pools ?? [:]).mapValues { pool in
                     switch pool {
                     case let .tracks(ids): return try resolve(ids)
@@ -184,7 +193,10 @@ nonisolated struct Library: Decodable {
                     guard station.pools[row.category]?.isEmpty == false
                     else { throw invalid(name + " / " + row.category) }
                 }
-                guard station.pools[station.shuffle]?.isEmpty == false else { throw invalid(name) }
+                guard let primary = station.pools[station.shuffle], !primary.isEmpty else { throw invalid(name) }
+                if playlist.onDemand != nil {
+                    station.episodes = primary
+                }
             }
             result[name] = station
         }

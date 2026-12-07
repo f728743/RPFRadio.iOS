@@ -51,4 +51,44 @@ final class WKTTTests: XCTestCase {
             .map(\.category.catalogKey).filter { relevant.contains($0) }
         XCTAssertEqual(Array(categories.prefix(expected.count)), expected)
     }
+
+    func testWipeAirsCompleteEpisodesWithInternalBreaks() async throws {
+        guard let path = ProcessInfo.processInfo.environment["RPF_LIBRARY"] else { throw XCTSkip("Set RPF_LIBRARY") }
+        let stations = try await Library.load(URL(fileURLWithPath: path))
+        let name = "The Wipe Talk Radio"
+        guard let station = stations[name] else { throw XCTSkip("Use the updated GTA VI export") }
+        let episodes = try XCTUnwrap(station.rules?.sequential)
+        let parts = try episodes.map { try XCTUnwrap(station.pools[$0]) }
+        XCTAssertEqual(parts.count, 11)
+        XCTAssertEqual(parts.map(\.count).reduce(0, +), 28)
+        XCTAssertNil(station.pools["news"])
+        let slots = station.schedule(name: name, day: 20791)
+        var heard = Set<String>()
+        var index = 0
+        while index < slots.count {
+            let category = slots[index].category.catalogKey
+            guard episodes.contains(category) else {
+                index += 1
+                continue
+            }
+            let programme = try XCTUnwrap(station.pools[category])
+            for (part, clip) in programme.enumerated() {
+                if part > 0 {
+                    let beforeBreak = index
+                    while index < slots.count, !episodes.contains(slots[index].category.catalogKey) {
+                        index += 1
+                    }
+                    guard index < slots.count else { break }
+                    XCTAssertGreaterThan(index, beforeBreak, category)
+                }
+                XCTAssertEqual(slots[index].category.catalogKey, category)
+                XCTAssertEqual(slots[index].clip.url, clip.url)
+                index += 1
+                if part == programme.count - 1 {
+                    heard.insert(category)
+                }
+            }
+        }
+        XCTAssertEqual(heard, episodes)
+    }
 }
