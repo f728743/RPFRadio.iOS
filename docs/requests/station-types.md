@@ -1,4 +1,20 @@
-# Обозначь типы станций и подкастов в rpf_radio.json.
+# ~~Обозначь типы станций и подкастов в rpf_radio.json.~~
+
+**Выполнено.** Экстрактор записывает `kind` и `programmeType` у каждого источника. `kind` описывает вид источника, `programmeType` — его программу. Способ воспроизведения задаёт `playlist`. Так WKTT с выпусками и рекламными паузами остаётся радио, а пять подкастов открываются по выбору эпизода и продолжаются с сохранённой позиции. Примеры приведены в [формате каталога](../library-format.md#типы-источников).
+
+| `kind` / `programmeType` | Источники контрольного экспорта |
+| --- | --- |
+| `radio` / `assembled` (22) | Afrobank FM, Back Country Radio, Circoloco Records Radio, Cocoteo FM, Dirty South Classics, Emotion 98.3, Flash FM, Gloriana Blues Radio, Honey FM, Kaleidoscope FM, Leonida Jazz Radio, Radio La Ola, Radio On-U (Tracks), Stockyard FM, Symphony FM, The Chamber 106.6, The Sniper Of La Perle (Tracks), Thrillbilly Mud Club, V-Rock, Vice City FM, Vice City Rap Radio, Worldwide FM |
+| `radio` / `ordered` (4) | Rusty Anchor Jukebox, The Wipe Talk Radio, VYB, WKTT Talk Radio |
+| `radio` / `loopedMix` (7) | Clubmixes, Jack of Hearts, Radio On-U, The Sniper Of La Perle, The Vault (Club), The Vault Radio, Worldwide FM (Mix) |
+| `podcast` / `onDemand` (5) | Drunk Kings, Final Act, Fuck Marry Murder, The Safe Trap, Vice City True Stories |
+
+AWC также выделяет подкасты по запросу, разговорные станции и сведённые миксы в [отчёте о радио](</Users/comrade/Developer/Ref/AWC_from_RPF9_Extractor-main/radio/docs/RADIO-PROGRESS.md>). При формировании контрольного JSON все 38 записей получили метки, а содержимое `playlist` совпало с рабочим экспортом.
+
+Чтобы перенести метки в рабочую библиотеку, выполните `python3 -B run.py describe` в экстракторе. Для симулятора затем выполните `python3 -B run.py copy` и перечитайте библиотеку.
+
+## Исходный запрос
+
 
 Прочитай README.md и AGENTS.md обоих проектов.
 

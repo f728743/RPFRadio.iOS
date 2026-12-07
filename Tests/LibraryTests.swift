@@ -53,14 +53,25 @@ final class LibraryTests: XCTestCase {
                      {"start":10,"trackId":2,"title":"Second","artist":"Artist"},
                      {"start":20,"trackId":3}]}},
          "stations":[
-           {"name":"Podcast","playlist":{"onDemand":"episode","pools":{"episode":["b","a"]}}},
-           {"name":"Mix FM","playlist":{"shuffle":"mix","pools":{"mix":["mix"]}}}
+           {"name":"Podcast","kind":"podcast","programmeType":"onDemand",
+            "playlist":{"onDemand":"episode","pools":{"episode":["b","a"]}}},
+           {"name":"Legacy Podcast","playlist":{"onDemand":"episode","pools":{"episode":["b","a"]}}},
+           {"name":"Mix FM","kind":"radio","programmeType":"loopedMix",
+            "playlist":{"shuffle":"mix","pools":{"mix":["mix"]}}}
          ]}
         """#)
         let podcast = try XCTUnwrap(stations["Podcast"])
+        XCTAssertEqual(podcast.kind, .podcast)
+        XCTAssertEqual(podcast.programmeType, .onDemand)
         XCTAssertEqual(podcast.episodes.map(\.title), ["episode-b", "episode-a"])
+        let legacy = try XCTUnwrap(stations["Legacy Podcast"])
+        XCTAssertEqual(legacy.kind, .podcast)
+        XCTAssertNil(legacy.programmeType)
+        XCTAssertEqual(legacy.episodes.map(\.url), podcast.episodes.map(\.url))
         XCTAssertTrue(podcast.schedule(name: "Podcast", day: 0).isEmpty)
         let mix = try XCTUnwrap(stations["Mix FM"])
+        XCTAssertEqual(mix.kind, .radio)
+        XCTAssertEqual(mix.programmeType, .loopedMix)
         let slot = try XCTUnwrap(mix.schedule(name: "Mix FM", day: 0).first)
         XCTAssertEqual(slot.clip.chapter(at: 4.99)?.label, "First")
         XCTAssertEqual(slot.clip.chapter(at: 5)?.label, "Artist — Second")
@@ -103,6 +114,9 @@ final class LibraryTests: XCTestCase {
             first.stop()
             let saved = reopened.episodePosition(station: id, index: 0, clip: clip)
             XCTAssertGreaterThanOrEqual(saved, 0.6, first.message)
+            first.play()
+            XCTAssertEqual(first.episodeTime, saved, accuracy: 0.01)
+            first.stop()
             reopened.stations[id] = podcast
             reopened.selectEpisode(station: id, index: 0)
             XCTAssertEqual(reopened.episodeTime, saved, accuracy: 0.01)

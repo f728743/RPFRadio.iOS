@@ -96,6 +96,7 @@ nonisolated struct Library: Decodable {
 
     struct Definition: Decodable {
         let name: String
+        let kind, programmeType: String?
         let playlist: Playlist
     }
 
@@ -162,6 +163,9 @@ nonisolated struct Library: Decodable {
             guard result[name] == nil else { throw invalid(name) }
             var station = Station()
             station.name = name
+            let inferredKind: Station.Kind = playlist.onDemand == nil ? .radio : .podcast
+            station.kind = definition.kind.flatMap(Station.Kind.init(rawValue:)) ?? inferredKind
+            station.programmeType = definition.programmeType.flatMap(Station.ProgrammeType.init(rawValue:))
             station.collection = library.title
             station.zone = zone
             station.settings = .standard.applying(library.settings).applying(playlist.settings)

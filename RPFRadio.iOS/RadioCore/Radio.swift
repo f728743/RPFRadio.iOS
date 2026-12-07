@@ -58,6 +58,16 @@ nonisolated struct Clip: Sendable {
 }
 
 nonisolated struct Station: Sendable {
+    enum Kind: String, Sendable {
+        case radio, podcast
+    }
+
+    enum ProgrammeType: String, Sendable {
+        case assembled, ordered, loopedMix, onDemand
+    }
+
+    var kind: Kind = .radio
+    var programmeType: ProgrammeType?
     var name = ""
     var collection = ""
     var zone = TimeZone(identifier: "America/New_York")!
