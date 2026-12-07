@@ -5,9 +5,7 @@ let package = Package(
     name: "RadioSchedule",
     platforms: [.macOS(.v13), .iOS(.v17)],
     targets: [
-        .target(name: "RadioSchedule", path: "RPFRadio.iOS",
-                exclude: ["Assets.xcassets", "ContentView.swift", "MyApp.swift", "Player.swift"],
-                sources: ["Radio.swift", "ProgrammeRules.swift", "Library.swift", "Fragments.swift"]),
+        .target(name: "RadioSchedule", path: "RPFRadio.iOS/RadioCore"),
         .testTarget(name: "RadioScheduleTests", dependencies: ["RadioSchedule"], path: "Tests"),
     ],
 )

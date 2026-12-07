@@ -29,7 +29,7 @@ nonisolated struct Clip: Sendable {
         let title, artist: String?
 
         var label: String {
-            let metadata = [artist, title].compactMap { $0 }.filter { !$0.isEmpty }
+            let metadata = [artist, title].compactMap(\.self).filter { !$0.isEmpty }
             return metadata.isEmpty ? "Track \(trackId)" : metadata.joined(separator: " — ")
         }
     }

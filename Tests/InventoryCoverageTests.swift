@@ -120,7 +120,7 @@ final class InventoryCoverageTests: XCTestCase {
             }
         }
         if let program = station.program {
-            let overlays = program.layers.values.flatMap { $0 }.flatMap { $0.1.map(\.1) }
+            let overlays = program.layers.values.flatMap(\.self).flatMap { $0.1.map(\.1) }
             row("graph", "overlay", clips: overlays, observations: coverage.overlay)
         }
         rows.append("\(name)\ttotal\tannouncements\t-\t" +

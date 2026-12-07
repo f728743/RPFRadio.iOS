@@ -73,44 +73,44 @@ final class LibraryTests: XCTestCase {
     }
 
     #if !SWIFT_PACKAGE
-    @MainActor func testPodcastResumesWithANewPlayer() async throws {
-        let id = UUID().uuidString
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(id + ".caf")
-        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
-        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 64000))
-        buffer.frameLength = buffer.frameCapacity
-        let samples = try XCTUnwrap(buffer.floatChannelData).pointee
-        for index in 0 ..< Int(buffer.frameLength) {
-            samples[index] = 0
-        }
-        try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
-        let clip = Clip(url: url, title: "Test episode", duration: 8, intro: nil, alias: "")
-        var podcast = Station()
-        podcast.episodes = [clip]
-        let first = Player()
-        let reopened = Player()
-        defer {
+        @MainActor func testPodcastResumesWithANewPlayer() async throws {
+            let id = UUID().uuidString
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(id + ".caf")
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 64000))
+            buffer.frameLength = buffer.frameCapacity
+            let samples = try XCTUnwrap(buffer.floatChannelData).pointee
+            for index in 0 ..< Int(buffer.frameLength) {
+                samples[index] = 0
+            }
+            try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
+            let clip = Clip(url: url, title: "Test episode", duration: 8, intro: nil, alias: "")
+            var podcast = Station()
+            podcast.episodes = [clip]
+            let first = Player()
+            let reopened = Player()
+            defer {
+                first.stop()
+                reopened.stop()
+                UserDefaults.standard.removeObject(forKey: "RPFRadio.episodePosition." + id + "/" + url.absoluteString)
+                try? FileManager.default.removeItem(at: url)
+            }
+            first.stations[id] = podcast
+            first.selectEpisode(station: id, index: 0)
+            for _ in 0 ..< 50 where first.episodeTime < 0.6 {
+                try await Task.sleep(for: .milliseconds(100))
+            }
             first.stop()
-            reopened.stop()
-            UserDefaults.standard.removeObject(forKey: "RPFRadio.episodePosition." + id + "/" + url.absoluteString)
-            try? FileManager.default.removeItem(at: url)
+            let saved = reopened.episodePosition(station: id, index: 0, clip: clip)
+            XCTAssertGreaterThanOrEqual(saved, 0.6, first.message)
+            reopened.stations[id] = podcast
+            reopened.selectEpisode(station: id, index: 0)
+            XCTAssertEqual(reopened.episodeTime, saved, accuracy: 0.01)
+            for _ in 0 ..< 50 where reopened.episodeTime < saved + 0.3 {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertGreaterThanOrEqual(reopened.episodeTime, saved + 0.3, reopened.message)
         }
-        first.stations[id] = podcast
-        first.selectEpisode(station: id, index: 0)
-        for _ in 0 ..< 50 where first.episodeTime < 0.6 {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        first.stop()
-        let saved = reopened.episodePosition(station: id, index: 0, clip: clip)
-        XCTAssertGreaterThanOrEqual(saved, 0.6, first.message)
-        reopened.stations[id] = podcast
-        reopened.selectEpisode(station: id, index: 0)
-        XCTAssertEqual(reopened.episodeTime, saved, accuracy: 0.01)
-        for _ in 0 ..< 50 where reopened.episodeTime < saved + 0.3 {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        XCTAssertGreaterThanOrEqual(reopened.episodeTime, saved + 0.3, reopened.message)
-    }
     #endif
 
     func testRejectsPathsOutsideLibrary() async {
