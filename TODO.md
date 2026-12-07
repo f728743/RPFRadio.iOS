@@ -8,7 +8,6 @@ RPFRadio.iOS нужен для прослушивания и оценки рад
 
 ## Задачи по убыванию приоритета
 
-- [ ] [Исправь непрерывность радиоэфира на границе суток UTC.](docs/requests/utc-midnight.md)
 - [ ] [Проверь полноту списка станций, подкастов и состава эфира.](docs/requests/station-inventory.md)
 - [ ] [Проверь естественность суточного эфира каждой станции.](docs/requests/broadcast-review.md)
 - [ ] [Обозначь типы станций и подкастов в rpf_radio.json.](docs/requests/station-types.md)
