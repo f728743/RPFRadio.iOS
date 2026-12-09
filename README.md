@@ -55,7 +55,7 @@ app=$(xcrun simctl get_app_container booted com.f728743.RPFRadioiOS data) &&
 
 Из корня проекта на macOS со Swift 6.2 или новее выполните `swift test`. Пакет проверяет загрузку библиотеки и расчёт эфира. Интерфейс и аудиоплеер собираются в Xcode.
 
-Укажите папку экспорта, например `export RPF_LIBRARY="/Users/comrade/Developer/GTA6Radio/GTA6RadioExtractor/data/Exports/M4A"`. Тесты с реальным экспортом читают папку из `RPF_LIBRARY` и пропускаются, если переменная не задана. Для проверки порядка выпусков WKTT аудиофайлы не нужны.
+Укажите папку экспорта, например `export RPF_LIBRARY="/Users/comrade/Developer/GTA Radio Sources/GTA6Radio/GTA6RadioExtractor/data/Exports/M4A"`. Тесты с реальным экспортом читают папку из `RPF_LIBRARY` и пропускаются, если переменная не задана. Для проверки порядка выпусков WKTT аудиофайлы не нужны.
 
 ```sh
 swift test --filter ProgrammeTests.testSequentialEpisodesResumeAfterAdsAndWrapIndependently

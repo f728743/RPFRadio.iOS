@@ -78,7 +78,7 @@
 Команды выполняются из корня RPFRadio.iOS. Укажите папку с `rpf_radio.json` и папку для результата. Приложение и симулятор не требуются.
 
 ```sh
-export RPF_LIBRARY="/Users/comrade/Developer/GTA6Radio/GTA6RadioExtractor/data/Exports/M4A"
+export RPF_LIBRARY="/Users/comrade/Developer/GTA Radio Sources/GTA6Radio/GTA6RadioExtractor/data/Exports/M4A"
 audit_dir="$(mktemp -d)"
 swiftc -O -module-cache-path "$audit_dir/modules" \
   RPFRadio.iOS/RadioCore/*.swift scripts/broadcast_timeline.swift \

@@ -3,7 +3,7 @@
 Прочитай README.md и AGENTS.md обоих проектов.
 
 - Плеер — `/Users/comrade/Developer/RPFRadio.iOS`
-- Экстрактор — `/Users/comrade/Developer/GTA6Radio/GTA6RadioExtractor`
+- Экстрактор — `/Users/comrade/Developer/GTA Radio Sources/GTA6Radio/GTA6RadioExtractor`
 - Библиотека — `data/Exports/M4A/rpf_radio.json` в экстракторе.
 
 Для сравнения изучи документацию и соответствующий код AWC_from_RPF9_Extractor.

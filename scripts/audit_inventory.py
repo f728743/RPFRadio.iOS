@@ -41,7 +41,7 @@ def update_project_summary(destination, report):
 
 def main():
     project = Path(__file__).resolve().parents[1]
-    data = project.parent / "GTA6Radio" / "GTA6RadioExtractor" / "data"
+    data = project.parent / "GTA Radio Sources" / "GTA6Radio" / "GTA6RadioExtractor" / "data"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, default=data / "Extracted", help="saved PS5 extraction")
     parser.add_argument("--library", type=Path, default=data / "Exports/M4A", help="M4A export directory")

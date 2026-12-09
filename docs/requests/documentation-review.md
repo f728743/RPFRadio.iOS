@@ -7,7 +7,7 @@
 Проверь и актуализируй документацию RPFRadio.iOS и связанные с плеером материалы GTA6RadioExtractor. Сначала прочитай README.md и AGENTS.md в обоих проектах.
 
 - Плеер — `/Users/comrade/Developer/RPFRadio.iOS`
-- Экстрактор — `/Users/comrade/Developer/GTA6Radio/GTA6RadioExtractor`
+- Экстрактор — `/Users/comrade/Developer/GTA Radio Sources/GTA6Radio/GTA6RadioExtractor`
 - Контрольная библиотека — `data/Exports/M4A/rpf_radio.json` в экстракторе.
 
 Перед правками посмотри состояние рабочих деревьев и историю обоих проектов со времени последней сверки. Учти незакоммиченные изменения. Начни с затронутых документов, тестов и полей контрольного экспорта. Если изменился сам экспорт, зафиксируй его SHA-256, чтобы результаты можно было сравнить.
