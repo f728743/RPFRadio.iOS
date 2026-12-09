@@ -21,6 +21,24 @@ final class ProgrammeTests: XCTestCase {
         return station
     }
 
+    func testShuffledPoolDefersTheLastClipWhenItJustAiredInAnotherCategory() {
+        let shared = song("Shared ident")
+        let other = song("Other ident")
+        let pool = [shared, other]
+        var rotation = ClipRotation(rules: nil)
+        var random = RandomStream(state: 1)
+
+        let first = rotation.nextClip("ident", pool: pool, previous: shared.url, random: &random)
+        let outro = rotation.nextClip("showoutro_dj2", pool: [shared], previous: first.url, random: &random)
+        let afterOutro = rotation.nextClip("ident", pool: pool, previous: outro.url, random: &random)
+        let deferred = rotation.nextClip("ident", pool: pool, previous: afterOutro.url, random: &random)
+        XCTAssertEqual([first.url, outro.url, afterOutro.url, deferred.url],
+                       [other.url, shared.url, other.url, shared.url])
+
+        let only = rotation.nextClip("single", pool: [shared], previous: shared.url, random: &random)
+        XCTAssertEqual(only.url, shared.url)
+    }
+
     func testDailyRotationAdvancesTheInitialPartAndWraps() throws {
         var radio = try station(#"""
         {

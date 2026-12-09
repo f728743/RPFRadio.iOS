@@ -64,11 +64,11 @@ final class PlaylistRegressionTests: XCTestCase {
         case (24, nil, false):
             reference = "685d3f9313d7291a01217c10229c00155108f5ac51fdcec5ae9c16957f5b1e3c"
         case (38, nil, false):
-            reference = "012c208c2f3f01e5c68768347a0106db25c5fe71f5655a7e039e1d777f09657a"
+            reference = "cba8f67c2690b50be4ec0becc40779bf35542cff2d935ad61b3d2cd6de46267e"
         case (38, 33, false):
-            reference = "2ccb576e6e11065f784e1f49069a5921231497e68ab52e8194729c60e687bb14"
+            reference = "4570dfe48bf03b4153eb103a61db0d03c841bbfb02c3c85275ffefd14d75750d"
         case (38, 33, true):
-            reference = "01fbe587e2cb815121f71d67309636f8ce8ca65d77355a03009ee983d555ec2f"
+            reference = "92517d9ecd4a5fc519e505e8618615b7107a24c2b4fe1f74f42c1e98c625450b"
         default:
             XCTFail("Unexpected GTA VI reference catalogue")
             return

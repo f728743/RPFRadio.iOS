@@ -164,15 +164,21 @@ nonisolated struct ClipRotation {
             let choices = available.isEmpty ? pool : available
             return choices[random.draw(choices.count)]
         }
-        var bag = bags.removeValue(forKey: kind) ?? pool
+        var bag = bags[kind] ?? pool
+        if bag[0].url == previous, bag.allSatisfy({ $0.url == previous }) {
+            let alternatives = pool.filter { $0.url != previous }
+            if !alternatives.isEmpty {
+                // Leave the deferred clip in the bag for the next visit to this pool.
+                return alternatives[random.draw(alternatives.count)]
+            }
+        }
         var index = random.draw(bag.count)
-        if bag.count > 1, bag[index].url == previous {
-            index = (index + 1) % bag.count
+        if bag[index].url == previous,
+           let offset = (1..<bag.count).first(where: { bag[(index + $0) % bag.count].url != previous }) {
+            index = (index + offset) % bag.count
         }
         let clip = bag.remove(at: index)
-        if !bag.isEmpty {
-            bags[kind] = bag
-        }
+        bags[kind] = bag.isEmpty ? nil : bag
         return clip
     }
 
